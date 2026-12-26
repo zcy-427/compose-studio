@@ -1,0 +1,19 @@
+{
+  "name": "compose-studio-ux",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "npm run build && node review.cjs"
+  },
+  "dependencies": {
+    "lucide-react": "0.468.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "simple-icons": "^13.21.0",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.66.0"
+  }
+}

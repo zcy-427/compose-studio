@@ -1,0 +1,13 @@
+services:
+  web:
+    image: nginx:alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - api
+  api:
+    image: nginx:alpine
+    volumes:
+      - data:/var/cache/nginx
+volumes:
+  data: {}

@@ -2,7 +2,7 @@ import { issueAt, type EnvironmentInput, type EvaluationIssue, type Origin, type
 
 // Absence falls through to the file in the same scope. A manual null explicitly
 // inherits from the next scope, even if a local file contains the name.
-function resolve(input: EnvironmentInput, name: string) {
+export function resolveVariable(input: EnvironmentInput, name: string) {
   for (const scope of ['environment', 'common'] as const) {
     const values = scope === 'environment' ? input.environment.variables : input.common
     if (values?.manual && Object.hasOwn(values.manual, name)) {
@@ -17,8 +17,13 @@ function resolve(input: EnvironmentInput, name: string) {
   return { value: undefined, scope: 'missing', input: 'none' } as const
 }
 
+export interface InterpolationContext {
+  remaining: number
+  reads?: Set<string>
+}
+
 export function interpolate(value: string, raw: string, origin: Origin, input: EnvironmentInput,
-                            issues: EvaluationIssue[], budget: { remaining: number }): string {
+                            issues: EvaluationIssue[], context: InterpolationContext): string {
   const { ref } = origin
   // Scan decoded values, but report dollar signs against the original quoted or
   // multiline YAML. A variable supplied by the caller is never scanned again.
@@ -64,7 +69,7 @@ export function interpolate(value: string, raw: string, origin: Origin, input: E
       operator.lastIndex = pos
       const op = braced ? operator.exec(value)?.[0] ?? '' : ''
       pos += op.length
-      const resolved = resolve(input, name)
+      const resolved = resolveVariable(input, name)
       const missing = resolved.value === undefined
       const unset = missing || (op.startsWith(':') && resolved.value === '')
       const useWord = (op.endsWith('-') && unset) || (op.endsWith('+') && !unset)
@@ -72,7 +77,11 @@ export function interpolate(value: string, raw: string, origin: Origin, input: E
         name, ref: location, scope: resolved.scope, input: resolved.input,
         state: missing ? 'missing' : resolved.value === '' ? 'empty' : 'set'
       }
-      if (active) origin.bindings.push(binding)
+      if (active) {
+        // Record before merging: even an overridden expression can produce a diagnostic.
+        context.reads?.add(name)
+        origin.bindings.push(binding)
+      }
       let word = ''
       if (braced) {
         if (depth >= 64) throw issueAt(location, 'INPUT_LIMIT', 'rejected')
@@ -89,8 +98,8 @@ export function interpolate(value: string, raw: string, origin: Origin, input: E
         binding.unresolved = true
         issues.push(issueAt(location, 'VARIABLE_UNSET', 'warning', name))
       } else {
-        budget.remaining -= resolved.value.length
-        if (budget.remaining < 0) throw issueAt(location, 'INPUT_LIMIT', 'rejected')
+        context.remaining -= resolved.value.length
+        if (context.remaining < 0) throw issueAt(location, 'INPUT_LIMIT', 'rejected')
         out += resolved.value
       }
     }

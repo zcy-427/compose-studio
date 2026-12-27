@@ -1,6 +1,6 @@
 import { isAlias, isMap, isScalar, isSeq, type ParsedNode } from 'yaml'
 import { parseSource, type SourceFile, type SourceRef } from './source.ts'
-import { interpolate } from './interpolation.ts'
+import { interpolate, type InterpolationContext } from './interpolation.ts'
 import { merge } from './merge.ts'
 import {
   issueAt, type EnvironmentInput, type Evaluation, type EvaluationIssue,
@@ -10,7 +10,7 @@ import {
 const maxBytes = 5 * 1024 * 1024
 
 function readLayer(file: SourceFile, input: EnvironmentInput, issues: EvaluationIssue[],
-                   budget: { remaining: number }): Field | undefined {
+                   context: InterpolationContext): Field | undefined {
   const { analysis, root, refs } = parseSource(file, input.localRevision ?? 0)
   if (analysis.status !== 'parsed') {
     for (const issue of analysis.issues) {
@@ -37,7 +37,7 @@ function readLayer(file: SourceFile, input: EnvironmentInput, issues: Evaluation
         throw issueAt(ref, 'UNSUPPORTED_STRUCTURE', 'unverified')
       }
       data = typeof value === 'string' && value.includes('$')
-        ? interpolate(value, file.text.slice(ref.start, ref.end), origin, input, issues, budget)
+        ? interpolate(value, file.text.slice(ref.start, ref.end), origin, input, issues, context)
         : value
     } else if (isSeq(node)) {
       data = node.items.map(item => read(item))
@@ -106,6 +106,10 @@ function materialize(field: Field, sources: FieldSource[], pathSegments: SourceR
 
 /** Evaluate only the selected layers, using explicit session values. */
 export function evaluateEnvironment(input: EnvironmentInput): Evaluation {
+  return evaluate(input)
+}
+
+export function evaluate(input: EnvironmentInput, reads?: Set<string>): Evaluation {
   const { environment, files, localRevision = 0, variableGeneration = 0 } = input
   const issues: EvaluationIssue[] = []
   const base = { environmentId: environment.id, localRevision, variableGeneration, issues }
@@ -124,7 +128,7 @@ export function evaluateEnvironment(input: EnvironmentInput): Evaluation {
     issues.push({ code: 'FILE_SELECTION', severity: 'error' })
     return failed()
   }
-  const budget = { remaining: maxBytes }
+  const context = { remaining: maxBytes, reads }
   let bytes = 0
   let result: Field | undefined
   try {
@@ -134,7 +138,7 @@ export function evaluateEnvironment(input: EnvironmentInput): Evaluation {
         issues.push({ code: 'INPUT_LIMIT', severity: 'rejected', fileId: id })
         return failed()
       }
-      const layer = readLayer(file, input, issues, budget)
+      const layer = readLayer(file, input, issues, context)
       if (layer && issues.every(i => i.severity === 'warning')) result = merge(result, layer)
     }
   } catch (error) {

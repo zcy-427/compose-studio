@@ -93,14 +93,24 @@ docker compose -f deploy/compose.yaml -f deploy/local/access.yaml up -d --no-bui
 2. 执行 `docker compose -f deploy/compose.yaml stop studio`，尝试修改偏好，应显示服务断连、保存未确认。执行 `docker compose -f deploy/compose.yaml start studio`，待启动后重新连接，核对实际偏好。若此时刷新了整个浏览器页面，服务恢复前浏览器无法下载首页。
 3. 两个浏览器同时修改时，过期修订会被拒绝。刷新读取最新偏好后再选择，不自动重放写请求。
 
-自动验证在独立 Compose 项目中运行，使用临时目录、虚构凭据、随机回环端口和独立卷。先按上文构建镜像，再准备测试依赖（Node.js 24）：
+<a id="verification"></a>
+## 自动验收
+
+在仓库根目录用 Node.js 24 和 npm 执行。先启动 Docker 引擎，不需要运行 Studio，也不需要本机安装 Java 或 Maven。首次准备需要网络；Linux 上若缺 Chromium 系统库，可在有安装权限的环境使用 `npm run setup -- --with-deps`。
 
 ```sh
-docker pull nginx:1.27-alpine
-cd apps/web
-npm ci
-npx playwright install chromium
-npm test
+npm run setup
+npm run verify
 ```
 
-测试包含真实会话超时，需等待约两分钟。测试只清理它创建的实例与卷。
+`setup` 按 `apps/web/package-lock.json` 安装依赖并准备无头 Chromium。更新依赖后重新执行。日常按目的选一个命令：
+
+| 命令 | 检查范围 |
+|---|---|
+| `npm run check` | 快速检查测试脚本语法、Compose 配置、TypeScript 和 Vite 构建。不启动容器。 |
+| `npm run test:integration` | 仅对已准备好的部署镜像运行实例测试，等同于在 `apps/web` 运行 `npm test`。需预备部署文件中的 Studio、PostgreSQL 镜像及 `nginx:1.27-alpine`。不构建、不拉取，不证明当前源码已通过。 |
+| `npm run verify` | 与 [GitHub CI](../.github/workflows/studio.yml) 相同的完整路径：检查 Compose、补齐缺失的数据库和代理镜像、从当前源码构建临时 Studio 镜像，再运行实例测试。 |
+
+完整验收已包含前端构建和集成测试，无需依次运行三条命令。构建可能下载依赖，实例启动阶段禁止拉取镜像。测试覆盖数据库迁移、访问边界、断连恢复、目录权限和跨会话偏好，含约一分钟的真实会话过期等待。
+
+每次使用独立的 Compose 项目、随机回环端口、临时目录、虚构凭据和独立卷。测试结束后清理本次实例与卷，完整验收还会移除临时镜像标签，不替换部署镜像。失败时先看输出中的阶段、项目名和错误；清理失败也返回非零退出码。

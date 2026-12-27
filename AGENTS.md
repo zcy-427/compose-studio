@@ -2,6 +2,10 @@
 
 默认用简体中文。课程、报告和方案分阶段验收；未决问题一次问一个，给出推荐及理由，获明确许可再实施。前三阶段已通过，第四阶段尚未授权。启动前确认连续完成 4.1–4.6 还是逐批验收（工程、配置引擎、编辑器、云端、高级功能、开源交付）。
 
+本地验收用[仓库根目录命令](deploy/README.md#verification)：首次 `npm run setup`，完整验收 `npm run verify`。不要重复拆跑其中的构建和测试，也不要用快速检查替代完整验收。
+
+执行 PowerShell 命令时默认禁用登录配置（`login: false` 或 `pwsh -NoProfile`）。合并互不依赖的只读查询；长任务等待原进程，失败先看失败阶段和相关日志，不重复启动同一任务。
+
 <!-- CODEGRAPH_START -->
 根目录有 `.codegraph/` 时，定位或理解代码先用 MCP `codegraph_explore`（延迟工具按名称加载）或 `codegraph explore "<问题>"`，再搜索或读源码。无索引则跳过，不自行建索引。
 <!-- CODEGRAPH_END -->

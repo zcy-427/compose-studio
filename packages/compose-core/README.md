@@ -25,7 +25,7 @@ const image = result.sources.find(s => s.pathSegments.at(-1) === 'image')
 两层镜像都是 `demo:stable`，但 `image.chain` 依次指向基础文件的常量和开发文件的变量引用。每一层的 `ref` 保留原文件路径段、修订和位置，`bindings` 标明变量名、作用域、输入方式、值状态和引用区间。别名途径见 `via`。列表合并后按新下标查 `sources`，再用 `ref.pathSegments` 找原下标。
 
 - 变量查找顺序：环境手动值 → 环境文件值 → 公共手动值 → 公共文件值。`file` 是调用方已提供的值，不是文件路径。环境 `manual` 中的 `null` 表示跳过该环境的文件值，直接继承公共范围；空字符串是已提供的值。容器 `environment` 与 `env_file` 不作为插值来源。
-- 每层先按 [Compose 插值规则](https://docs.docker.com/reference/compose-file/interpolation/)处理值，再[合并](https://docs.docker.com/reference/compose-file/merge/)。映射按键覆盖，普通序列追加；命令、入口和健康检查命令整体替换。端口按地址、容器端口、发布端口和协议匹配，挂载按容器目标匹配。长短写法统一为对象，保留原顺序。
+- 每层先按 [Compose 插值规则](https://docs.docker.com/reference/compose-file/interpolation/)处理值，再[合并](https://docs.docker.com/reference/compose-file/merge/)。映射按键覆盖，普通序列追加；命令、入口和健康检查命令整体替换。端口按地址、容器端口、发布端口和协议匹配，挂载按容器目标匹配。长短写法统一为对象，保留原顺序。端口匹配字段有未解析变量（`binding.unresolved`）时，单独保留插值后的条目，不用它覆盖已知映射。
 - `evaluated` 返回当前会话的 `value`。普通变量未提供时替换为空串并报告 `VARIABLE_UNSET`。必需变量缺失时返回 `error` 和 `REQUIRED_VARIABLE_MISSING`，位置指向原引用，即使它后来被覆盖。未知标签、需要外部解析的 `include`、`extends` 或不支持的结构返回 `unverified`。非成功状态均不返回部分结果。
 - 最多选择 50 份文件，原文合计不超过 5 MiB（UTF-8）。插值嵌套最多 64 层，变量替换值累计不超过 5 × 1024² 个 UTF-16 单元。超限返回 `rejected`。生效值可能含会话秘密，不能直接记录、持久化或导出。
 
@@ -58,6 +58,32 @@ const on = analyzeTopology(result, ['dev']) // web → api
 只取 `state === 'active'` 即可显示生效关系。其余状态分别表示来源未启用（`source-inactive`）、目标服务未启用（`target-inactive`）或目标不存在（`missing`）。仅检查已启用服务的引用；可选依赖缺失不报必要依赖错误。
 
 求值失败时 `graph` 为 `null`。拓扑有错时保留节点和边，按 `issues` 中的 `ref` 与 `related` 定位主位置和关联位置。长写法指向引用键名（来源中的 `keyRef`）。`DEPENDENCY_CYCLE` 给出首尾相同的 `cycle` 路径；可确定双方没有共同网络时，`NO_SHARED_NETWORK` 只提示风险，不断言运行时一定无法通信。见[拓扑测试](tests/topology.test.mjs)。
+
+## 定位宿主端口冲突
+
+把同一环境的求值结果和所选 profiles 传给 `analyzePorts`。端口**合并**要区分容器端口，**冲突检查**只比较不同启用服务的宿主地址、发布端口和协议。
+
+```ts
+import { analyzePorts, evaluateEnvironment } from '@compose-studio/compose-core'
+
+const text = `services:
+  web: {ports: ["127.0.0.1:8080:80"]}
+  api: {profiles: [dev], ports: ["127.0.0.1:8080:3000"]}`
+const result = evaluateEnvironment({
+  files: [{ id: 'base', path: 'compose.yaml', text }],
+  environment: { id: 'local', fileIds: ['base'] }
+})
+const off = analyzePorts(result)          // clear
+const on = analyzePorts(result, ['dev']) // conflict
+const conflict = on.issues.find(i => i.code === 'PORT_CONFLICT')
+const locations = conflict ? [conflict.ref, ...conflict.related] : []
+```
+
+- `conflict`：每个冲突端点只报一条 `PORT_CONFLICT`。`facts` 包含 `services`、`hostIp`、`published` 和 `protocol`。每个位置都带服务名，指向生效的短写条目或长写的 `published` 值。涉及变量时标记 `sessionOnly: true`，不要记录、持久化或外发求值事实。
+- `unverified`：没有明确冲突，但地址省略或为通配地址、发布端口为区间、变量未确定等情况仍需核实。按 `PORT_UNVERIFIED.reason` 和 `ref` 查看原因与原文；若另有明确冲突，这些未验证项也会保留。求值失败时返回原求值诊断。
+- `clear`：当前配置未发现冲突。仅声明容器端口不占用指定宿主端口。引擎不探测宿主机实际占用。
+
+[端口测试](tests/ports.test.mjs)中，开发环境的两个位置分别指向[基础文件](../../docs/examples/compose.yaml#L5)和[开发覆盖](../../docs/examples/compose.dev.yaml#L4)。换成[修复覆盖](../../docs/examples/compose.dev.fixed.yaml#L4)或[生产覆盖](../../docs/examples/compose.prod.yaml)后冲突消失。
 
 ## 单文件 YAML 分析
 

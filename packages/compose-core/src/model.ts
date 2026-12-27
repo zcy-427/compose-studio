@@ -18,6 +18,7 @@ export interface VariableBinding {
   scope: 'environment' | 'common' | 'missing'
   input: 'manual' | 'file' | 'none'
   state: 'set' | 'empty' | 'missing'
+  unresolved?: true
   ref: SourceRef
 }
 

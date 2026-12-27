@@ -13,20 +13,29 @@ function attributes(item: Field, entries: Record<string, Scalar>): Map<string, F
   return new Map(Object.entries(entries).map(([key, data]) => [key, { data, chain: item.chain }]))
 }
 
+const portKeys = ['host_ip', 'target', 'published', 'protocol']
+
+function unresolvedPort(item: Field) {
+  const unresolved = (field?: Field) => field?.chain.some(o => o.bindings.some(b => b.unresolved))
+  const fields = item.data
+  return fields instanceof Map ? portKeys.some(key => unresolved(fields.get(key))) : unresolved(item)
+}
+
 function port(item: Field) {
   let fields: Map<string, Field>
   if (item.data instanceof Map) fields = new Map(item.data)
   else {
-    const match = /^(?:(?:(\[[^\]]+\]|[^:]+):)?(\d*):)?(\d+)(?:\/([a-z]+))?$/.exec(String(literal(item)))
+    // Read the two port components from the right so an IPv6 host may contain colons.
+    const match = /^(?:(?:(.*):)?(\d+(?:-\d+)?|):)?(\d+(?:-\d+)?)(?:\/([a-z]+))?$/.exec(String(literal(item)))
     if (!match) unsupported(item)
     const [, host, published, target, protocol = 'tcp'] = match
-    fields = attributes(item, { target: Number(target), protocol })
-    if (host) fields.set('host_ip', { data: host.replace(/^\[|\]$/g, ''), chain: item.chain })
-    if (published) fields.set('published', { data: published, chain: item.chain })
+    fields = attributes(item, { target, protocol })
+    if (host) fields.set('host_ip', { data: host.replace(/^\[([^\]]+)\]$/, '$1'), chain: item.chain })
+    if (published !== undefined) fields.set('published', { data: published, chain: item.chain })
   }
   const target = fields.get('target')
-  if (!target || !/^\d+$/.test(String(literal(target)))) unsupported(item)
-  fields.set('target', { ...target, data: Number(target.data) })
+  if (!target || !/^\d+(?:-\d+)?$/.test(String(literal(target)))) unsupported(item)
+  if (!String(target.data).includes('-')) fields.set('target', { ...target, data: Number(target.data) })
   const published = fields.get('published')
   if (published) fields.set('published', { ...published, data: String(literal(published)) })
   if (!fields.has('protocol')) fields.set('protocol', { data: 'tcp', chain: item.chain })
@@ -53,8 +62,14 @@ function volume(item: Field) {
 function resources(name: string, items: Field[]): Field[] {
   const slots = new Map<string, Field>()
   for (const item of items) {
+    // Empty substitution can turn "80${PORT}80" into a plausible "8080".
+    // Never let an unresolved declaration replace a known mapping.
+    if (name === 'ports' && unresolvedPort(item)) {
+      slots.set('unresolved:' + slots.size, item)
+      continue
+    }
     const fields = name === 'ports' ? port(item) : volume(item)
-    const keys = name === 'ports' ? ['host_ip', 'target', 'published', 'protocol'] : ['target']
+    const keys = name === 'ports' ? portKeys : ['target']
     const identity = keys.map(key => fields.has(key) ? literal(fields.get(key)!) : null)
     if (name === 'volumes' && (typeof identity[0] !== 'string' || !identity[0])) unsupported(item)
     const id = JSON.stringify(identity)

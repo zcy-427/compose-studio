@@ -52,6 +52,13 @@ function strings(value: Value | undefined): value is string[] {
   return Array.isArray(value) && value.every(v => typeof v === 'string')
 }
 
+export function selectProfiles(value: Value | undefined, selected: ReadonlySet<string>) {
+  const profiles = value ?? []
+  if (!strings(profiles)) return
+  const enabled = !profiles.length || selected.has('*') || profiles.some(p => selected.has(p))
+  return { enabled, profiles: [...profiles] }
+}
+
 /** Reselect profiles without mutating the evaluated environment or its source files. */
 export function analyzeTopology(evaluation: Evaluation, profiles: readonly string[] = []): TopologyAnalysis {
   const { environmentId, localRevision, variableGeneration, value } = evaluation
@@ -103,11 +110,9 @@ export function analyzeTopology(evaluation: Evaluation, profiles: readonly strin
   // processing edges so a forward reference isn't mistaken for a missing service.
   const definitions = (value.services ?? {}) as Record<string, Mapping>
   for (const [name, service] of Object.entries(definitions)) {
-    const declared = service.profiles ?? []
-    const valid = strings(declared)
-    if (!valid) unsupported(name, locate(['services', name, 'profiles']))
-    const enabled = valid && (!declared.length || selected.has('*') || declared.some(p => selected.has(p)))
-    const node = { name, enabled, profiles: valid ? [...declared] : [], ref: locate(['services', name], true) }
+    const selection = selectProfiles(service.profiles, selected)
+    if (!selection) unsupported(name, locate(['services', name, 'profiles']))
+    const node = { name, ...(selection ?? { enabled: false, profiles: [] }), ref: locate(['services', name], true) }
     graph.services.push(node)
     services.set(name, node)
     joined.set(name, new Map())

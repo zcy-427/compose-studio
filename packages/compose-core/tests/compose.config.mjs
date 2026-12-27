@@ -43,6 +43,7 @@ function compareFixture(paths, profiles = []) {
 
 for (const paths of [
   ['docs/examples/compose.yaml', 'docs/examples/compose.dev.yaml'],
+  ['docs/examples/compose.yaml', 'docs/examples/compose.dev.fixed.yaml'],
   ['docs/examples/compose.yaml', 'docs/examples/compose.prod.yaml'],
   ['tests/fixtures/evaluation/base.yaml', 'tests/fixtures/evaluation/dev.yaml'],
   ['tests/fixtures/evaluation/dev.yaml', 'tests/fixtures/evaluation/base.yaml']

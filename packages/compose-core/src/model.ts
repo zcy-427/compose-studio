@@ -23,6 +23,7 @@ export interface VariableBinding {
 
 export interface Origin {
   ref: SourceRef
+  keyRef?: SourceRef
   bindings: VariableBinding[]
   via?: SourceRef[]
 }

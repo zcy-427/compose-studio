@@ -31,6 +31,34 @@ const image = result.sources.find(s => s.pathSegments.at(-1) === 'image')
 
 [求值测试](tests/evaluation.test.mjs)覆盖优先级、顺序、诊断与来源。[规范化对照](tests/compose.config.mjs)仅对仓库受控样例运行 `docker compose config`，比较声明的字段，不启动服务。求值不代表已检查依赖或端口冲突。
 
+## 切换 profiles，检查依赖
+
+将同一份求值结果交给 `analyzeTopology`，无需重新读文件。下面的 `web` 需要 `api`，但只有启用 `dev` 后这条依赖才生效。
+
+```ts
+import { analyzeTopology, evaluateEnvironment } from '@compose-studio/compose-core'
+
+const text = 'services: {web: {depends_on: [api]}, api: {profiles: [dev]}}'
+const result = evaluateEnvironment({
+  files: [{ id: 'base', path: 'compose.yaml', text }],
+  environment: { id: 'local', fileIds: ['base'] }
+})
+const off = analyzeTopology(result)          // INACTIVE_DEPENDENCY
+const on = analyzeTopology(result, ['dev']) // web → api
+```
+
+不声明 profiles 的服务始终启用。其他服务命中任一所选 profile 即启用，`['*']` 启用全部。按 [Compose 的 profiles 规则](https://docs.docker.com/reference/compose-file/profiles/)，引用不会自动启用目标。未启用的服务保留在 `graph.services`，其 `enabled` 为 `false`。
+
+| 集合 | 表示的关系 |
+|---|---|
+| `graph.dependencies` | [启动依赖](https://docs.docker.com/compose/how-tos/startup-order/)，区分 `depends_on`、`links`、`volumes_from` 和 `network_mode: service:…`。保留条件、是否必要及重启选项。 |
+| `graph.memberships` | 服务所加入的网络。无显式网络或网络模式时标记隐式 `default`。共同入网不产生依赖。 |
+| `graph.mounts` | 服务到命名卷的挂载、容器目标和读写方式。目录绑定与匿名卷仍可在求值结果中查看。 |
+
+只取 `state === 'active'` 即可显示生效关系。其余状态分别表示来源未启用（`source-inactive`）、目标服务未启用（`target-inactive`）或目标不存在（`missing`）。仅检查已启用服务的引用；可选依赖缺失不报必要依赖错误。
+
+求值失败时 `graph` 为 `null`。拓扑有错时保留节点和边，按 `issues` 中的 `ref` 与 `related` 定位主位置和关联位置。长写法指向引用键名（来源中的 `keyRef`）。`DEPENDENCY_CYCLE` 给出首尾相同的 `cycle` 路径；可确定双方没有共同网络时，`NO_SHARED_NETWORK` 只提示风险，不断言运行时一定无法通信。见[拓扑测试](tests/topology.test.mjs)。
+
 ## 单文件 YAML 分析
 
 ```ts

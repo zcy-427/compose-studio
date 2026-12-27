@@ -1,0 +1,7 @@
+services:
+  web:
+    depends_on:
+      worker:
+        condition: service_started
+    networks:
+      back: {}

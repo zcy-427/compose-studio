@@ -146,6 +146,13 @@ function inspect(input: SourceFile, localRevision: number,
         if (keys.has(name)) return stop('syntax-error', 'YAML_SYNTAX_ERROR', pair.key.range[0])
         keys.add(name)
         if (pair.key.anchor) anchors.set(pair.key.anchor, 0)
+        // Long-form relationships point at the name, not the first option
+        // beneath it. Keep key locations internal to the evaluation pass.
+        if (record) {
+          const [start, end] = pair.key.range
+          record(pair.key, { ...location(start), localRevision, pathSegments: [...path, name],
+            kind: 'scalar', start, end })
+        }
         if (pair.value) {
           const failure = index(pair.value, [...path, name])
           if (failure) return failure

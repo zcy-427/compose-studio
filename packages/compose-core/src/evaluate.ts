@@ -20,9 +20,10 @@ function readLayer(file: SourceFile, input: EnvironmentInput, issues: Evaluation
   }
   if (!root) return
   const anchors = new Map<string, Field>()
-  function read(node: ParsedNode): Field {
+  function read(node: ParsedNode, keyRef?: SourceRef): Field {
     const ref = refs.get(node)!
     const origin: Origin = { ref, bindings: [] }
+    if (keyRef) origin.keyRef = keyRef
     if (isAlias(node)) {
       const target = anchors.get(node.source)
       if (!target) throw issueAt(ref, 'YAML_UNRESOLVED_ALIAS', 'unverified')
@@ -39,15 +40,16 @@ function readLayer(file: SourceFile, input: EnvironmentInput, issues: Evaluation
         ? interpolate(value, file.text.slice(ref.start, ref.end), origin, input, issues, budget)
         : value
     } else if (isSeq(node)) {
-      data = node.items.map(read)
+      data = node.items.map(item => read(item))
     } else {
       const own = new Map<string, Field>()
       const inherited = new Map<string, Field>()
       for (const pair of node.items) {
         if (!isScalar(pair.key)) throw issueAt(ref, 'YAML_COMPLEX_KEY', 'unverified')
         const key = pair.key.source ?? ''
-        if (pair.key.anchor) anchors.set(pair.key.anchor, { data: key, chain: [origin] })
-        const child = pair.value ? read(pair.value) : { data: null, chain: [origin] }
+        const keyRef = refs.get(pair.key)!
+        if (pair.key.anchor) anchors.set(pair.key.anchor, { data: key, chain: [{ ref: keyRef, bindings: [] }] })
+        const child = pair.value ? read(pair.value, keyRef) : { data: null, chain: [{ ...origin, keyRef }] }
         if (key === '<<' && pair.key.type === 'PLAIN') {
           for (const part of Array.isArray(child.data) ? child.data : [child]) {
             if (!(part.data instanceof Map)) throw issueAt(ref, 'UNSUPPORTED_STRUCTURE', 'unverified')

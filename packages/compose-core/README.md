@@ -85,6 +85,38 @@ const locations = conflict ? [conflict.ref, ...conflict.related] : []
 
 [端口测试](tests/ports.test.mjs)中，开发环境的两个位置分别指向[基础文件](../../docs/examples/compose.yaml#L5)和[开发覆盖](../../docs/examples/compose.dev.yaml#L4)。换成[修复覆盖](../../docs/examples/compose.dev.fixed.yaml#L4)或[生产覆盖](../../docs/examples/compose.prod.yaml)后冲突消失。
 
+## 跨环境增量诊断
+
+每个编辑会话创建一个 `createDiagnostics()`。首次检查全部环境，当前环境排在最前。下面先得到开发环境的端口冲突，此时生产还在检查，整体仍是 `pending`。
+
+```ts
+import { createDiagnostics, runDiagnosticJob } from '@compose-studio/compose-core'
+
+const checks = createDiagnostics()
+const project = {
+  files: [
+    { id: 'base', path: 'compose.yaml', text: 'services: {web: {ports: ["127.0.0.1:8080:80"]}}' },
+    { id: 'dev', path: 'compose.dev.yaml', text: 'services: {api: {ports: ["127.0.0.1:8080:80"]}}' }
+  ],
+  environments: [{ id: 'prod', fileIds: ['base'] }, { id: 'dev', fileIds: ['base', 'dev'] }],
+  environmentId: 'dev', localRevision: 1, variableGeneration: 0
+}
+const first = checks.start(project)
+const dev = checks.accept(runDiagnosticJob(first.job!))!
+const all = checks.accept(runDiagnosticJob(dev.job!))!
+// dev.snapshot：dev 为 error，prod 为 pending；all.snapshot：prod 为 clear，整体为 error
+```
+
+输入改变即调用 `start`，不用等上一轮结束。环境 ID 须唯一，`environmentId` 必须在列表中。每个环境可设置 `profiles` 和 `variables`；公共变量放在 `common`。手动全检传 `checks.start(project, { full: true })`。
+
+1. 展示返回的 `snapshot`。若有 `job`，交给 Worker 调用 `runDiagnosticJob(job)`，一次只派发一个环境。
+2. 将回复传给 `checks.accept`。返回 `undefined` 表示迟到、重复或不匹配，不更新界面，也不取代当前任务。否则展示新快照，继续处理其中的 `job`，直到没有任务。
+3. 离开项目调用 `checks.clear()` 释放输入与缓存，并使未返回的任务失效。任务含原文和显式变量，诊断可能含会话事实，均不记录或持久化。
+
+增量检查只复用文件顺序、原文、profiles 及实际变量绑定均未变的已验证结果。变量在合并前跟踪，后层覆盖不会抹掉前层的缺值诊断。未完成和未验证的环境会重新检查。
+
+快照按 `pending`、`unverified`、`error`、`warning`、`clear` 的优先级汇总，各环境的 `issues` 保留实际严重程度与位置。求值失败时返回 `unverified`，保留原始错误，不提供旧图或回写依据。修改仍须走下方预览。见[增量与全检对照测试](tests/diagnostics.test.mjs)。
+
 ## 预览一次局部修改
 
 将开发环境的 `api` 发布端口改为 8081。传入项目的**全部环境**，从当前求值结果中选生效字段，从原文件截取预期文本（短写端口包含整段映射和引号）。

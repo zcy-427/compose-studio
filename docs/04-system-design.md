@@ -20,7 +20,7 @@
 
 ## 2. 实施阶段目录规划
 
-4.1 的正式入口是[工作台](../apps/web/src/main.tsx)、[实例服务](../apps/api/src/main/java/studio/compose/Studio.java)和[部署配置](../deploy/compose.yaml)。[4.2 配置引擎](specs/4.2-compose-engine.md)提供[单文件分析、环境求值、服务拓扑、宿主端口冲突检查和局部修改预览](../packages/compose-core/README.md)。[GitHub Actions](../.github/workflows/studio.yml) 先验证引擎，再构建实例镜像并运行 [Playwright 实例测试](../apps/web/tests/instance.mjs)。下图同时列出后续模块。
+4.1 的正式入口是[工作台](../apps/web/src/main.tsx)、[实例服务](../apps/api/src/main/java/studio/compose/Studio.java)和[部署配置](../deploy/compose.yaml)。[4.2 配置引擎](specs/4.2-compose-engine.md)提供[单文件分析、环境求值、服务拓扑、宿主端口冲突检查、局部修改预览和跨环境增量诊断](../packages/compose-core/README.md)。[GitHub Actions](../.github/workflows/studio.yml) 先验证引擎，再构建实例镜像并运行 [Playwright 实例测试](../apps/web/tests/instance.mjs)。下图同时列出后续模块。
 
     compose-studio/
       apps/web/src/
@@ -86,7 +86,7 @@
 1. 单文件按 YAML 文档解析并保留原文区间。首版每个文件支持一个文档，多文档整体标为未求值，不截取首段。限制输入及别名展开，不自动读取外部路径。
 2. 仅以明确提供的变量插值。环境范围优先于公共范围，同一范围手动输入优先。区分插值变量、容器内 environment 与 env_file。必需变量缺失指向引用，不能假装空串有效。
 3. 逐文件插值后有序合并，同时累积字段来源。标量覆盖、映射按键合并；挂载按容器目标、端口按 IP/target/published/protocol 标识，不统一覆盖数组。command 等按专门语义处理。未知标签保留并标为未验证。
-4. 按 profiles 生成有效视图。建文件、变量到环境的引用关系，初次全检，后续优先重算当前及受影响环境。每项结果核对本地修订、环境、变量代次，过期则丢弃。计算失败保留原稿，禁止通过旧图回写。
+4. 按 profiles 生成有效视图。[增量诊断](../packages/compose-core/src/diagnostics.ts)首次全检，后续按有序文件、profiles 和实际读取的变量绑定判断哪些环境需要复检。先交付当前环境，其余受影响环境完成前整体为检查中。逐项核对轮次、环境、本地修订和变量代次，即使切走后切回也不接收上一轮结果。求值失败保留原稿和诊断，标为未验证，禁止通过旧图回写。
 5. 表单先确定目标文件。唯一直接标量可局部替换；共享基础值默认写当前覆盖文件。若端口修改会因合并而新增而非替换映射，拒绝假装替换成功。改共享值、重命名或复制时检查每个受影响环境。
 6. 临时副本上按偏移倒序应用不重叠补丁，核对旧文本，重新求值。超出预期则不提交，安全子集须由用户选择。成功仅生成一次历史操作。手写代码允许暂时非法，不受图形补丁的解析前置条件限制。
 7. 对受保护环境比较已确认基线与草稿。确定无影响直接更新；有变化或未知则记录原因、依赖和待确认差异。重复修改合并，恢复原值消除待办。放弃时在保留独立修改的副本上重算，无法分离先展示依赖。确认后再改动须重新评估。

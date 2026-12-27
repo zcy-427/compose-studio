@@ -7,6 +7,10 @@ export { analyzePorts } from './ports.ts'
 export type { PortAnalysis, PortConflict, UnverifiedPort } from './ports.ts'
 export { previewEdit } from './preview.ts'
 export type { EditPreview, EnvironmentImpact, PreviewInput, ScalarEdit } from './preview.ts'
+export { createDiagnostics, runDiagnosticJob } from './diagnostics.ts'
+export type {
+  DiagnosticInput, DiagnosticJob, DiagnosticReply, DiagnosticSnapshot, DiagnosticStep
+} from './diagnostics.ts'
 export type {
   EnvironmentInput, Evaluation, EvaluationIssue, FieldSource, Origin,
   VariableBinding, VariableScope, Value

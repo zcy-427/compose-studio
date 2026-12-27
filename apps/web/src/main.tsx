@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Layers, LogOut } from 'lucide-react'
+import { Layers, LogOut, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { messages } from './app/strings'
 import { Directories } from './features/workspace/Directories'
-import { request, loadWorkspace, type Failure, type Session, type Workspace } from './storage/api'
+import { PreferencesPanel } from './features/settings/Preferences'
+import { request, loadWorkspace, type Failure, type Session, type Settings, type Preferences, type Workspace } from './storage/api'
 import './app/style.css'
 
 function App() {
@@ -11,10 +12,14 @@ function App() {
   const [locked, setLocked] = useState<Session>()
   const [problem, setProblem] = useState<Failure>()
   const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const pending = useRef(false)
   const prefs = workspace?.settings.preferences
   const t = messages[prefs?.language ?? 'zh-CN']
+  const expanded = prefs?.panel === 'expanded'
+
   useEffect(() => {
     document.documentElement.lang = prefs?.language ?? 'zh-CN'
     document.documentElement.dataset.theme = prefs?.theme ?? 'light'
@@ -27,6 +32,7 @@ function App() {
     try {
       await action()
       setProblem(undefined)
+      setUnconfirmed(false)
     } catch (e) {
       const reason = e === 'database' || e === 'offline' || e === 'conflict' || e === 'denied' ? e : 'unknown'
       if (reason === 'denied') setWorkspace(undefined)
@@ -34,6 +40,7 @@ function App() {
     } finally {
       pending.current = false
       setBusy(false)
+      setSaving(false)
     }
   }
 
@@ -59,6 +66,23 @@ function App() {
     return () => window.clearInterval(timer)
   }, [workspace, problem, busy])
 
+  function change(values: Partial<Preferences>) {
+    if (!workspace) return
+    void run(async () => {
+      setSaving(true)
+      const { session, settings } = workspace
+      try {
+        const saved = await request<Settings>('settings', 'PATCH', session, {
+          expectedRevision: settings.revision, preferences: { ...settings.preferences, ...values }
+        })
+        setWorkspace({ ...workspace, settings: saved })
+      } catch (e) {
+        setUnconfirmed(e !== 'conflict')
+        throw e
+      }
+    })
+  }
+
   return <>
     <header><div className="wrap row">
       <strong><Layers size={25}/>Compose Studio</strong>
@@ -69,11 +93,16 @@ function App() {
           setWorkspace(undefined)
           await connect()
         })}><LogOut size={16}/>{t.logout}</button>}
+        <button disabled={busy} aria-label={expanded ? t.hide : t.show} title={expanded ? t.hide : t.show}
+          onClick={() => change({panel: expanded ? 'collapsed' : 'expanded'})}>
+          {expanded ? <PanelRightClose size={19}/> : <PanelRightOpen size={19}/>}
+        </button>
       </div>}
     </div></header>
     <main className="wrap">
       {problem ? <div className="prompt" role="alert">
         <h2>{t[problem]}</h2>
+        {unconfirmed && <p>{t.unsure}</p>}
         <button className="primary" onClick={refresh} disabled={busy}>{problem === 'conflict' ? t.refresh : t.retry}</button>
       </div> : locked ? <form className="prompt" onSubmit={event => {
         event.preventDefault()
@@ -99,6 +128,7 @@ function App() {
         <h1>{t.workspace}</h1>
         <div className="layout">
           <Directories roots={workspace.roots} t={t} refresh={refresh} busy={busy}/>
+          {expanded && <PreferencesPanel t={t} prefs={prefs} change={change} busy={busy} saving={saving}/>}
         </div>
       </> : <p role="status">{t.loading}</p>}
     </main>

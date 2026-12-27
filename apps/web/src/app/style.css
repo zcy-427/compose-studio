@@ -5,6 +5,11 @@
   --soft: #f4f6fa; --accent: #215dcc; --warn: #ae400b;
   background: var(--bg); color: var(--ink);
 }
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #15191f; --ink: #edf1f7; --secondary: #a2b0c1; --line: #333c48;
+  --soft: #212832; --accent: #8cbaff; --warn: #ffb481;
+}
 * { box-sizing: border-box }
 body, h1, h2, h3, p { margin: 0 }
 .wrap { width: min(1140px, 90%); margin: auto }
@@ -35,6 +40,13 @@ details { margin: 18px auto 0; max-width: 610px }
 summary { width: fit-content; margin: auto }
 ol { text-align: left; padding-left: 25px; font-size: 14px }
 code { display: block; margin: 6px 0 12px; padding: 8px; overflow-wrap: anywhere }
+aside { width: 300px; padding-left: 3.5%; border-left: 1px solid var(--line) }
+fieldset, legend { border: 0; margin: 0; padding: 0 }
+fieldset { margin: 24px 0; font-size: 14px }
+.choices { display: flex; gap: 3px; background: var(--soft); padding: 4px; margin-top: 8px; border-radius: 8px }
+.choices button { flex: 1; justify-content: center; white-space: nowrap }
+[aria-pressed=true], [aria-pressed=true]:hover { background: var(--bg); box-shadow: 0 1px 4px #0002; color: var(--accent) }
+aside p { font-size: 14px }
 table { width: 100%; border-collapse: collapse; text-align: left }
 th, td { padding: 14px 4px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
 th { font-size: 14px; font-weight: 500 }
@@ -45,6 +57,7 @@ label, input { width: 100% }
 input { border: 1px solid var(--secondary); margin-top: 6px }
 @media (max-width: 800px) {
   .layout { display: block }
+  aside { width: 100%; padding: 22px 0 0; margin-top: 16px; border: 0; border-top: 1px solid var(--line) }
   h1 { font-size: 26px; margin-bottom: 20px }
   .actions { gap: 2px }
   .actions span { display: none }

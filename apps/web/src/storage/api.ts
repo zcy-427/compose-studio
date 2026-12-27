@@ -1,5 +1,5 @@
 export type Session = { accessMode: 'local' | 'password' | 'proxy'; granted: boolean; csrfToken: string }
-export type Preferences = { language: 'zh-CN'; theme: 'light' | 'dark'; panel: 'expanded' | 'collapsed' }
+export type Preferences = { language: 'zh-CN' | 'en'; theme: 'light' | 'dark'; panel: 'expanded' | 'collapsed' }
 export type Settings = { revision: number; preferences: Preferences }
 export type Root = { id: string; name: string; mode: 'RO' | 'RW'; available: boolean }
 export type Workspace = { session: Session; settings: Settings; roots: Root[] }

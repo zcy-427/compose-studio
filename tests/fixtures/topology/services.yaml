@@ -1,0 +1,34 @@
+services:
+  web:
+    image: nginx:alpine
+    depends_on: [api]
+    networks: [front]
+  api:
+    image: nginx:alpine
+    networks:
+      front: {}
+      back: {}
+    volumes:
+      - data:/data:ro
+      - ./local:/local
+      - /cache
+  worker:
+    image: nginx:alpine
+    profiles: [batch, debug]
+    depends_on:
+      api:
+        condition: service_started
+        restart: true
+      trace:
+        condition: service_started
+        required: false
+    networks: [back]
+  trace:
+    image: nginx:alpine
+    profiles: [debug]
+    networks: [back]
+networks:
+  front: {}
+  back: {}
+volumes:
+  data: {}

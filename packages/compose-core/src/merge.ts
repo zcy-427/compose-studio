@@ -91,12 +91,30 @@ function namedEntries(field: Field, name: string) {
   return entries
 }
 
+// An overlay may switch between sequence and mapping notation. Convert only
+// when needed and retain each short entry's original source index.
+function relationMap(items: Field[], name: string) {
+  const fields = new Map<string, Field>()
+  for (const item of items) {
+    if (typeof item.data !== 'string') unsupported(item)
+    fields.set(item.data, {
+      data: name === 'networks' ? null : attributes(item, { condition: 'service_started', required: true }),
+      chain: item.chain
+    })
+  }
+  return fields
+}
+
 export function merge(previous: Field | undefined, next: Field, path: string[] = []): Field {
   const chain = previous ? previous.chain.concat(next.chain) : next.chain
-  const prior = previous?.data
+  let prior = previous?.data
   let data = next.data
   const service = path[0] === 'services' && path.length === 3
   const name = path[2]
+  if (service && (name === 'depends_on' || name === 'networks')) {
+    if ((data instanceof Map || Array.isArray(data)) && Array.isArray(prior)) prior = relationMap(prior, name)
+    if (prior instanceof Map && Array.isArray(data)) data = relationMap(data, name)
+  }
   if (service && (name === 'environment' || name === 'labels') && data !== null) {
     data = namedEntries(next, name)
   }

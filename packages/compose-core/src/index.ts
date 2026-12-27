@@ -3,6 +3,8 @@ export type { SourceAnalysis, SourceFile, SourceIssue, SourceRef } from './sourc
 export { evaluateEnvironment } from './evaluate.ts'
 export { analyzeTopology } from './topology.ts'
 export type { Dependency, Topology, TopologyAnalysis, TopologyIssue } from './topology.ts'
+export { analyzePorts } from './ports.ts'
+export type { PortAnalysis, PortConflict, UnverifiedPort } from './ports.ts'
 export type {
   EnvironmentInput, Evaluation, EvaluationIssue, FieldSource, Origin,
   VariableBinding, VariableScope, Value

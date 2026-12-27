@@ -86,6 +86,7 @@ export function interpolate(value: string, raw: string, origin: Origin, input: E
       else if (op.endsWith('?') && unset) {
         issues.push(issueAt(location, 'REQUIRED_VARIABLE_MISSING', 'error', name))
       } else if (missing) {
+        binding.unresolved = true
         issues.push(issueAt(location, 'VARIABLE_UNSET', 'warning', name))
       } else {
         budget.remaining -= resolved.value.length

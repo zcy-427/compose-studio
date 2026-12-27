@@ -13,7 +13,7 @@ docker compose -f deploy/compose.yaml ps
 
 前两步准备镜像，后两步可在断网后执行。浏览器访问 [工作空间](http://127.0.0.1:8080)。前端打包在服务内，不需要启动 Vite。数据库初始化和迁移需要几秒；首次若打不开，先查看 `docker compose -f deploy/compose.yaml logs --tail 40 studio db`。数据库未达到健康状态时工作台不会冷启动。
 
-用以下命令移除容器并重新启动，再从第二个浏览器核对实例状态：
+在首页切换语言、主题或收起右栏。用以下命令移除容器并重新启动，再从第二个浏览器核对偏好：
 
 ```sh
 docker compose -f deploy/compose.yaml down
@@ -90,7 +90,8 @@ docker compose -f deploy/compose.yaml -f deploy/local/access.yaml up -d --no-bui
 只在隔离测试实例操作。保持浏览器页面打开：
 
 1. 执行 `docker compose -f deploy/compose.yaml stop db`，点击刷新，应显示数据库不可用。执行 `docker compose -f deploy/compose.yaml start db`，待健康后点“重新连接”。
-2. 执行 `docker compose -f deploy/compose.yaml stop studio`，点击刷新，应显示服务断连。执行 `docker compose -f deploy/compose.yaml start studio`，待启动后重新连接，核对实例状态。若此时刷新了整个浏览器页面，服务恢复前浏览器无法下载首页。
+2. 执行 `docker compose -f deploy/compose.yaml stop studio`，尝试修改偏好，应显示服务断连、保存未确认。执行 `docker compose -f deploy/compose.yaml start studio`，待启动后重新连接，核对实际偏好。若此时刷新了整个浏览器页面，服务恢复前浏览器无法下载首页。
+3. 两个浏览器同时修改时，过期修订会被拒绝。刷新读取最新偏好后再选择，不自动重放写请求。
 
 自动验证在独立 Compose 项目中运行，使用临时目录、虚构凭据、随机回环端口和独立卷。先按上文构建镜像，再准备测试依赖（Node.js 24）：
 

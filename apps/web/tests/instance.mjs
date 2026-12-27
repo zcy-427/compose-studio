@@ -13,21 +13,55 @@ const deploy = fileURLToPath(new URL('../../../deploy/compose.yaml', import.meta
 const dir = mkdtempSync(join(tmpdir(), 'studio-e2e-'))
 const override = join(dir, 'check.yaml')
 const project = 'studio-test-' + Date.now()
+const password = 'fictional-unlock-example'
+const proxy = 'fictional-proxy-secret-for-testing-only'
+const headers = { 'X-Studio-Proxy': proxy }
 const browser = await chromium.launch()
 const compose = (...args) => execFileSync('docker',
   ['compose', '-p', project, '-f', deploy, '-f', override, ...args], { encoding: 'utf8', timeout: 90000 })
 const endpoint = service => 'http://' + compose('port', service, '8080').trim()
+const mount = file => JSON.stringify(join(dir, file).replaceAll('\\', '/'))
 let url
-async function start() {
+async function start(mode) {
   // Keep the same origin when Docker stops and starts the container.
   const socket = createServer().listen(0, '127.0.0.1')
   await once(socket, 'listening')
   const port = socket.address().port
   socket.close()
   await once(socket, 'close')
+  writeFileSync(join(dir, 'access'), mode === 'password' ? password : proxy)
+  writeFileSync(join(dir, 'nginx.conf'), `events {}
+http {
+  access_log off;
+  server {
+    listen 8080;
+    location / {
+      if ($http_x_test_auth != "fictional-approved") { return 401; }
+      proxy_set_header X-Studio-Proxy "${proxy}";
+      proxy_pass http://studio:8080;
+    }
+  }
+}`)
   writeFileSync(override, `services:
   studio:
     ports: !override ["127.0.0.1:${port}:8080"]
+    environment:
+      STUDIO_MODE: ${mode}
+      SERVER_SERVLET_SESSION_TIMEOUT: 1m
+    volumes:
+      - type: bind
+        source: ${mount('access')}
+        target: /run/secrets/access
+        read_only: true
+${mode === 'proxy' ? `  gateway:
+    image: nginx:1.27-alpine
+    depends_on: [studio]
+    ports: ["127.0.0.1::8080"]
+    volumes:
+      - type: bind
+        source: ${mount('nginx.conf')}
+        target: /etc/nginx/nginx.conf
+        read_only: true` : ''}
 networks:
   default:
     driver_opts:
@@ -35,11 +69,11 @@ networks:
 `)
   compose('up', '-d', '--pull', 'never', '--no-build', '--force-recreate')
   url = endpoint('studio')
-  await ready()
+  await ready(mode === 'proxy' ? headers : {})
 }
-async function ready() {
+async function ready(extra = {}) {
   for (let i=0; i<90; i++) {
-    const r = await fetch(url + '/api/v1/session').catch(() => null)
+    const r = await fetch(url + '/api/v1/session', {headers:extra}).catch(() => null)
     if (r?.ok) return
     await sleep(500)
   }
@@ -57,8 +91,13 @@ const local = async () => {
   return page
 }
 const rejected = async response => assert.ok([401,403].includes(response.status()), 'expected access denial')
+const checkLogs = (...values) => {
+  const logs = compose('logs')
+  for (const value of values) assert.ok(!logs.includes(value), 'secret in logs')
+}
+
 try {
-  await start()
+  await start('local')
   const page = await local()
   await show(page, '尚未授权工作目录')
   await rejected(await page.request.get(api('settings'), {headers:{'X-Forwarded-For':'192.0.2.1'}}))
@@ -85,13 +124,49 @@ try {
   compose('down')
   console.log('Service and database recovery OK')
 
-  await start()
+  await start('local')
   const other = await local()
   await show(other, '工作空间')
   assert.deepEqual(await json(other, 'settings'), saved)
   await other.close()
   console.log('New browser and persistence OK')
 
+  await start('password')
+  const locked = await local()
+  await show(locked,'实例密码')
+  await rejected(await locked.request.get(api('settings')))
+  const unlock = async value => {
+    await locked.locator('input').fill(value)
+    await click(locked, '解锁工作空间')
+  }
+  await unlock('fictional-incorrect')
+  await show(locked,'密码错误或会话已失效，请重试。')
+  await unlock(password)
+  await show(locked, '工作空间')
+  const stranger = await local()
+  await rejected(await stranger.request.get(api('settings')))
+  const old = await browser.newContext({storageState: await locked.context().storageState()})
+  await click(locked,'退出')
+  await show(locked,'实例密码')
+  await rejected(await old.request.get(api('settings')))
+  await unlock(password)
+  await show(locked,'工作空间')
+  const token = (await json(locked,'session')).csrfToken
+  await sleep(62000)
+  await rejected(await locked.request.get(api('settings')))
+  checkLogs(password,'fictional-incorrect',token)
+  console.log('Password, logout and idle expiry OK')
+
+  await start('proxy')
+  const gateway = endpoint('gateway')
+  assert.equal((await fetch(gateway, {headers})).status,401)
+  assert.equal((await fetch(url, {headers:{'X-Studio-Proxy':'fictional-wrong'}})).status,401)
+  const trusted = await browser.newPage({extraHTTPHeaders:{'X-Test-Auth':'fictional-approved'}})
+  await trusted.goto(gateway)
+  await show(trusted,'工作空间')
+  await rejected(await trusted.request.get(api('settings')))
+  checkLogs(proxy,'fictional-wrong')
+  console.log('Reverse proxy and direct access denial OK')
 } finally {
   await browser.close()
   compose('down','--volumes')

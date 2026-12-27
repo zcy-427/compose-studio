@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
@@ -22,7 +22,7 @@ const compose = (...args) => execFileSync('docker',
 const endpoint = service => 'http://' + compose('port', service, '8080').trim()
 const mount = file => JSON.stringify(join(dir, file).replaceAll('\\', '/'))
 let url
-async function start(mode) {
+async function start(mode, withRoots = true) {
   // Keep the same origin when Docker stops and starts the container.
   const socket = createServer().listen(0, '127.0.0.1')
   await once(socket, 'listening')
@@ -30,6 +30,10 @@ async function start(mode) {
   socket.close()
   await once(socket, 'close')
   writeFileSync(join(dir, 'access'), mode === 'password' ? password : proxy)
+  writeFileSync(join(dir, 'roots'), JSON.stringify(withRoots ? [
+    {key:'dev', name:'开发', mode:'RW'}, {key:'prod', name:'生产', mode:'RO'},
+    {key:'limited', name:'Limited', mode:'RW'}, {key:'missing', name:'Offline', mode:'RO'}
+  ] : []))
   writeFileSync(join(dir, 'nginx.conf'), `events {}
 http {
   access_log off;
@@ -50,9 +54,20 @@ http {
       SERVER_SERVLET_SESSION_TIMEOUT: 1m
     volumes:
       - type: bind
+        source: ${mount('roots')}
+        target: /etc/studio/roots.json
+        read_only: true
+      - type: bind
         source: ${mount('access')}
         target: /run/secrets/access
         read_only: true
+      - type: bind
+        source: ${mount('empty')}
+        target: /workspace/limited
+        read_only: true
+    tmpfs:
+      - /workspace/dev:mode=1777
+      - /workspace/prod:mode=1777
 ${mode === 'proxy' ? `  gateway:
     image: nginx:1.27-alpine
     depends_on: [studio]
@@ -97,10 +112,12 @@ const checkLogs = (...values) => {
 }
 
 try {
-  await start('local')
+  mkdirSync(join(dir, 'empty'))
+  await start('local', false)
   const page = await local()
   await show(page, '尚未授权工作目录')
-  await rejected(await page.request.get(api('settings'), {headers:{'X-Forwarded-For':'192.0.2.1'}}))
+  await rejected(await page.request.get(api('roots'), {headers:{'X-Forwarded-For':'192.0.2.1'}}))
+  assert.equal((await json(page, 'roots')).items.length, 0)
   const saved = await json(page, 'settings')
   page.on('response', response => {
     if (!response.ok()) console.log('HTTP error', new URL(response.url()).pathname, response.status())
@@ -128,13 +145,21 @@ try {
   const other = await local()
   await show(other, '工作空间')
   assert.deepEqual(await json(other, 'settings'), saved)
+  const roots = (await json(other,'roots')).items
+  assert.deepEqual(roots.map(r=>[r.name,r.mode,r.available]),[
+    ['开发','RW',true],['生产','RO',true],['Limited','RO',true],['Offline','RO',false]
+  ])
+  for (const root of roots) assert.deepEqual(Object.keys(root).sort(),['available','id','mode','name'])
+  await show(other,'开发')
+  await show(other,'Offline')
   await other.close()
-  console.log('New browser and persistence OK')
+  console.log('New browser, persistence and mount permissions OK')
 
   await start('password')
   const locked = await local()
   await show(locked,'实例密码')
   await rejected(await locked.request.get(api('settings')))
+  await rejected(await locked.request.get(api('roots')))
   const unlock = async value => {
     await locked.locator('input').fill(value)
     await click(locked, '解锁工作空间')
@@ -144,16 +169,17 @@ try {
   await unlock(password)
   await show(locked, '工作空间')
   const stranger = await local()
-  await rejected(await stranger.request.get(api('settings')))
+  await rejected(await stranger.request.get(api('roots')))
   const old = await browser.newContext({storageState: await locked.context().storageState()})
   await click(locked,'退出')
   await show(locked,'实例密码')
   await rejected(await old.request.get(api('settings')))
   await unlock(password)
   await show(locked,'工作空间')
+  assert.equal((await json(locked,'roots')).items[0].id, roots[0].id)
   const token = (await json(locked,'session')).csrfToken
   await sleep(62000)
-  await rejected(await locked.request.get(api('settings')))
+  await rejected(await locked.request.get(api('roots')))
   checkLogs(password,'fictional-incorrect',token)
   console.log('Password, logout and idle expiry OK')
 
@@ -164,7 +190,7 @@ try {
   const trusted = await browser.newPage({extraHTTPHeaders:{'X-Test-Auth':'fictional-approved'}})
   await trusted.goto(gateway)
   await show(trusted,'工作空间')
-  await rejected(await trusted.request.get(api('settings')))
+  await rejected(await trusted.request.get(api('roots')))
   checkLogs(proxy,'fictional-wrong')
   console.log('Reverse proxy and direct access denial OK')
 } finally {

@@ -33,6 +33,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db/studio?connectTimeout=3&socketTimeout=5
     volumes:
       - credentials:/credentials:ro
+      - ./roots.json:/etc/studio/roots.json:ro
     networks: [default, storage]
     read_only: true
     tmpfs:

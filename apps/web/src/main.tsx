@@ -98,7 +98,7 @@ function App() {
       </form> : workspace && prefs ? <>
         <h1>{t.workspace}</h1>
         <div className="layout">
-          <Directories t={t} refresh={refresh} busy={busy}/>
+          <Directories roots={workspace.roots} t={t} refresh={refresh} busy={busy}/>
         </div>
       </> : <p role="status">{t.loading}</p>}
     </main>

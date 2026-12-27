@@ -30,16 +30,6 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - name: Prepare Chromium
-        working-directory: apps/web
-        run: |
-          npm ci --no-audit
-          npx --no-install playwright install --with-deps --only-shell chromium
-      - name: Build the self-hosted instance
-        run: |
-          docker compose -f deploy/compose.yaml config --quiet
-          docker compose -f deploy/compose.yaml pull db
-          docker pull nginx:1.27-alpine
-          docker compose -f deploy/compose.yaml build studio
-      - name: Test isolated deployments
-        working-directory: apps/web
-        run: npm test
+        run: npm run setup -- --with-deps
+      - name: Build and verify isolated deployments
+        run: npm run verify

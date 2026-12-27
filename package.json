@@ -1,0 +1,10 @@
+{
+  "name": "compose-studio",
+  "private": true,
+  "scripts": {
+    "setup": "npm ci --prefix apps/web --no-audit && npm exec --prefix apps/web --no -- playwright install --only-shell chromium",
+    "check": "node --check apps/web/tests/instance.mjs && docker compose -f deploy/compose.yaml config --quiet && npm run build --prefix apps/web",
+    "test:integration": "npm test --prefix apps/web",
+    "verify": "npm test --prefix apps/web -- --build"
+  }
+}

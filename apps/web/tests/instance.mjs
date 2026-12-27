@@ -1,34 +1,59 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+const build = process.argv.includes('--build')
 const deploy = fileURLToPath(new URL('../../../deploy/compose.yaml', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'studio-e2e-'))
 const override = join(dir, 'check.yaml')
-const project = 'studio-test-' + Date.now()
+const envFile = join(dir, 'empty.env')
+const project = 'studio-test-' + randomUUID()
+const image = 'compose-studio-verify:' + project
 const password = 'fictional-unlock-example'
 const proxy = 'fictional-proxy-secret-for-testing-only'
 const headers = { 'X-Studio-Proxy': proxy }
-const browser = await chromium.launch()
-const compose = (...args) => execFileSync('docker',
-  ['compose', '-p', project, '-f', deploy, '-f', override, ...args], { encoding: 'utf8', timeout: 90000 })
+let browser
+let built = false
+let deployed = false
+let stage = 'Chromium'
+
+function reportFailure(label, error) {
+  const message = String(error.message ?? error)
+    .replaceAll(homedir(), '~')
+    .replaceAll(homedir().replaceAll('\\', '/'), '~')
+    .replaceAll(password, '[redacted]')
+    .replaceAll(proxy, '[redacted]')
+  console.error(`Failed: ${label} (${project})\n${message}`)
+  process.exitCode = 1
+}
+
+function docker(args, timeout = 90000) {
+  const result = spawnSync('docker', args, { encoding: 'utf8', timeout, maxBuffer: 8 * 1024 * 1024 })
+  if (result.error) throw result.error
+  if (result.status !== 0) {
+    // Do not echo captured service logs or full command lines in CI.
+    const lines = result.stderr.trim().split('\n')
+    const causes = lines.slice(0, -15).filter(line => /\berror\b/i.test(line)).slice(0, 5)
+    const detail = [...causes, ...lines.slice(-15)].join('\n')
+    throw new Error(`Docker exited with ${result.status ?? result.signal}: ${detail}`)
+  }
+  return result.stdout
+}
+const compose = (...args) => docker(
+  ['compose', '--env-file', envFile, '-p', project, '-f', deploy, '-f', override, ...args],
+  args[0] === 'build' ? 900000 : 90000)
 const endpoint = service => 'http://' + compose('port', service, '8080').trim()
 const mount = file => JSON.stringify(join(dir, file).replaceAll('\\', '/'))
 let url
-async function start(mode, withRoots = true) {
-  // Keep the same origin when Docker stops and starts the container.
-  const socket = createServer().listen(0, '127.0.0.1')
-  await once(socket, 'listening')
-  const port = socket.address().port
-  socket.close()
-  await once(socket, 'close')
+function configure(mode, withRoots, port) {
   writeFileSync(join(dir, 'access'), mode === 'password' ? password : proxy)
   writeFileSync(join(dir, 'roots'), JSON.stringify(withRoots ? [
     {key:'dev', name:'开发', mode:'RW'}, {key:'prod', name:'生产', mode:'RO'},
@@ -48,6 +73,7 @@ http {
 }`)
   writeFileSync(override, `services:
   studio:
+${build ? '    image: ' + image : ''}
     ports: !override ["127.0.0.1:${port}:8080"]
     environment:
       STUDIO_MODE: ${mode}
@@ -82,13 +108,25 @@ networks:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
 `)
+}
+
+async function start(mode, withRoots = true) {
+  stage = mode + (withRoots ? ' with mounts' : ' empty workspace')
+  // Keep the same origin when Docker stops and starts the container.
+  const socket = createServer().listen(0, '127.0.0.1')
+  await once(socket, 'listening')
+  const port = socket.address().port
+  socket.close()
+  await once(socket, 'close')
+  configure(mode, withRoots, port)
+  deployed = true
   compose('up', '-d', '--pull', 'never', '--no-build', '--force-recreate')
   url = endpoint('studio')
   await ready(mode === 'proxy' ? headers : {})
 }
 async function ready(extra = {}) {
   for (let i=0; i<90; i++) {
-    const r = await fetch(url + '/api/v1/session', {headers:extra}).catch(() => null)
+    const r = await fetch(url + '/api/v1/session', {headers:extra, signal:AbortSignal.timeout(1500)}).catch(() => null)
     if (r?.ok) return
     await sleep(500)
   }
@@ -112,7 +150,21 @@ const checkLogs = (...values) => {
 }
 
 try {
+  browser = await chromium.launch()
+  writeFileSync(envFile, '')
   mkdirSync(join(dir, 'empty'))
+  if (build) {
+    stage = 'Compose configuration and test images'
+    console.log('Checking Compose and preparing database and proxy images…')
+    configure('proxy', true, 0)
+    compose('config', '--quiet')
+    compose('pull', '--policy', 'missing', 'db', 'gateway')
+    stage = 'Studio build'
+    console.log('Building an isolated Studio image (TypeScript, Vite, Maven)…')
+    compose('build', 'studio')
+    built = true
+  }
+  console.log('Testing isolated deployments:', project)
   await start('local', false)
   const page = await local()
   await show(page, '尚未授权工作目录')
@@ -138,14 +190,11 @@ try {
   checkLogs(password, session.csrfToken)
   console.log('Local workspace, CSRF, settings revision and preferences OK')
 
-  page.on('response', response => {
-    if (!response.ok()) console.log('HTTP error', new URL(response.url()).pathname, response.status())
-  })
+  stage = 'database and service recovery'
   compose('stop','db')
   await click(page, 'Refresh')
   await show(page, 'Database unavailable')
-  compose('start','db')
-  await sleep(3000)
+  compose('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '60', 'db')
   await click(page, 'Reconnect')
   await show(page, 'Workspace')
   compose('stop','studio')
@@ -159,6 +208,7 @@ try {
   assert.deepEqual(await json(page,'settings'), saved)
   await page.close()
   compose('down')
+  deployed = false
   console.log('Service and database recovery OK')
 
   await start('local')
@@ -214,8 +264,15 @@ try {
   await rejected(await trusted.request.get(api('roots')))
   checkLogs(proxy,'fictional-wrong')
   console.log('Reverse proxy and direct access denial OK')
+} catch (error) {
+  reportFailure(stage, error)
 } finally {
-  await browser.close()
-  compose('down','--volumes')
-  rmSync(dir,{recursive:true,force:true})
+  for (const cleanup of [
+    () => browser?.close(),
+    () => deployed && compose('down', '--volumes'),
+    () => built && docker(['image', 'rm', image]),
+    () => rmSync(dir, {recursive:true, force:true})
+  ]) {
+    try { await cleanup() } catch (error) { reportFailure('cleanup', error) }
+  }
 }

@@ -22,6 +22,33 @@ docker compose -f deploy/compose.yaml up -d --no-build --pull never
 
 保持同一 Compose 项目名并保留 **database**（PostgreSQL 数据和迁移记录）与 **credentials**（首次随机生成的数据库连接凭据）两个卷。不要加 `-v`，也不要单独更换其中一个。工作目录是独立挂载，不属于数据卷。4.1 不执行备份，不要把备份输出挂进工作目录。
 
+## 访问方式
+
+默认 `local` 只允许回环地址或本机 Docker 桥接网关，Host 必须指向本机，不信任转发头。不要只改端口绑定来开放远程访问。远程使用前，先在本机配好密码或受信代理，在外层启用 HTTPS 并限制入口。不要把密钥写入 Compose、Git 或浏览器偏好。
+
+在 `deploy/local/access.yaml` 放置以下覆盖配置。准备独立的只读秘密文件，确保仅管理员和容器应用用户能读取。路径相对于第一份 Compose 文件。
+
+```yaml
+services:
+  studio:
+    environment:
+      STUDIO_MODE: password
+    secrets:
+      - access
+secrets:
+  access:
+    file: ./local/access
+```
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/local/access.yaml up -d --no-build --pull never --force-recreate studio
+```
+
+- **password**：文件中是一行独立随机密码（至少 12 字节，末尾空白会去除）。浏览器输入实例密码。退出后原会话立即失效；默认空闲 30 分钟过期。
+- **proxy**：将模式改为 `proxy`，文件改放独立的高熵共享秘密（至少 32 字节）。由同机认证网关完成用户认证，再将请求转发给 127.0.0.1:8080。网关必须删除客户端提供的 `X-Studio-Proxy`，仅对认证成功的每个请求注入该秘密，禁止在响应和日志中输出。退出在网关端进行。缺少或错误的代理凭据连首页也不能读取。
+
+两种模式都不需要改变默认回环绑定，可通过同机 HTTPS 网关访问。生产 HTTPS 入口请设置 `SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"`。秘密文件不可读或太短时拒绝启动；修正后重建服务。切换方式或更换秘密需重建服务，已有访问会话失效。
+
 ## 断连与测试
 
 只在隔离测试实例操作。保持浏览器页面打开：
@@ -29,13 +56,14 @@ docker compose -f deploy/compose.yaml up -d --no-build --pull never
 1. 执行 `docker compose -f deploy/compose.yaml stop db`，点击刷新，应显示数据库不可用。执行 `docker compose -f deploy/compose.yaml start db`，待健康后点“重新连接”。
 2. 执行 `docker compose -f deploy/compose.yaml stop studio`，点击刷新，应显示服务断连。执行 `docker compose -f deploy/compose.yaml start studio`，待启动后重新连接，核对实例状态。若此时刷新了整个浏览器页面，服务恢复前浏览器无法下载首页。
 
-自动验证在独立 Compose 项目中运行，使用临时目录、随机回环端口和独立卷。先按上文构建镜像，再准备测试依赖（Node.js 24）：
+自动验证在独立 Compose 项目中运行，使用临时目录、虚构凭据、随机回环端口和独立卷。先按上文构建镜像，再准备测试依赖（Node.js 24）：
 
 ```sh
+docker pull nginx:1.27-alpine
 cd apps/web
 npm ci
 npx playwright install chromium
 npm test
 ```
 
-测试只清理它创建的实例与卷。
+测试包含真实会话超时，需等待约两分钟。测试只清理它创建的实例与卷。

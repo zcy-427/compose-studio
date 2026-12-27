@@ -85,6 +85,38 @@ const locations = conflict ? [conflict.ref, ...conflict.related] : []
 
 [端口测试](tests/ports.test.mjs)中，开发环境的两个位置分别指向[基础文件](../../docs/examples/compose.yaml#L5)和[开发覆盖](../../docs/examples/compose.dev.yaml#L4)。换成[修复覆盖](../../docs/examples/compose.dev.fixed.yaml#L4)或[生产覆盖](../../docs/examples/compose.prod.yaml)后冲突消失。
 
+## 预览一次局部修改
+
+将开发环境的 `api` 发布端口改为 8081。传入项目的**全部环境**，从当前求值结果中选生效字段，从原文件截取预期文本（短写端口包含整段映射和引号）。
+
+```ts
+import { evaluateEnvironment, previewEdit } from '@compose-studio/compose-core'
+
+const files = [
+  { id: 'base', path: 'compose.yaml', text: 'services: {api: {image: demo}}' },
+  { id: 'dev', path: 'compose.dev.yaml', text: 'services: {api: {ports: ["127.0.0.1:8080:80"]}}' }
+]
+const environments = [{ id: 'dev', fileIds: ['base', 'dev'] }, { id: 'prod', fileIds: ['base'] }]
+const project = { files, environments, environmentId: 'dev', localRevision: 7, variableGeneration: 2 }
+const dev = evaluateEnvironment({ ...project, environment: environments[0] })
+const field = dev.sources.find(s =>
+  JSON.stringify(s.pathSegments) === '["services","api","ports",0,"published"]')
+if (field) {
+  const { fileId, start, end } = field.chain[0].ref
+  const expectedText = files.find(f => f.id === fileId)!.text.slice(start, end)
+  const preview = previewEdit(project, { field, expectedText, value: 8081 })
+  if (preview.status === 'ready') preview.file.text // 仅开发覆盖变为 "127.0.0.1:8081:80"
+}
+```
+
+`ready` 返回候选文件和单处 `edit`，不修改输入或写盘。引擎重新求值每个使用该文件的环境，核对字段、来源与变量绑定。`impacts` 分别列出文件是否变化（`fileChanged`）和生效值变化路径（`changedPaths`）。生产不使用开发文件，结果为 `false` 和 `[]`。候选稿只供当前会话使用，修订或变量代次变化后须重新预览。
+
+`blocked` 不返回候选稿。按 `action` 处理：
+
+- `refresh`：来源、修订、区间或旧文本已变，按最新原文重新选择。
+- `choose-source`：多来源时从 `sources` 选定 `source`，同时更新预期文本。默认只改当前环境；只有用户选择修改共享文件后才传 `scope: 'shared'`。
+- `edit-code`：只支持可直接替换的单行标量和长短写法的数字发布端口。共享别名、变量表达式、无法核实的环境或超出预期的变化须转代码编辑。即使已选来源，若会追加或合并端口映射也会拒绝。见[预览测试](tests/preview.test.mjs)。
+
 ## 单文件 YAML 分析
 
 ```ts

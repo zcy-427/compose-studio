@@ -20,7 +20,7 @@
 
 ## 2. 实施阶段目录规划
 
-4.1 的正式入口是[工作台](../apps/web/src/main.tsx)、[实例服务](../apps/api/src/main/java/studio/compose/Studio.java)和[部署配置](../deploy/compose.yaml)。[4.2 配置引擎](specs/4.2-compose-engine.md)提供[单文件分析、环境求值、服务拓扑和宿主端口冲突检查](../packages/compose-core/README.md)。[GitHub Actions](../.github/workflows/studio.yml) 先验证引擎，再构建实例镜像并运行 [Playwright 实例测试](../apps/web/tests/instance.mjs)。下图同时列出后续模块。
+4.1 的正式入口是[工作台](../apps/web/src/main.tsx)、[实例服务](../apps/api/src/main/java/studio/compose/Studio.java)和[部署配置](../deploy/compose.yaml)。[4.2 配置引擎](specs/4.2-compose-engine.md)提供[单文件分析、环境求值、服务拓扑、宿主端口冲突检查和局部修改预览](../packages/compose-core/README.md)。[GitHub Actions](../.github/workflows/studio.yml) 先验证引擎，再构建实例镜像并运行 [Playwright 实例测试](../apps/web/tests/instance.mjs)。下图同时列出后续模块。
 
     compose-studio/
       apps/web/src/
@@ -144,6 +144,6 @@
 | 用别名引用端口；追加第二份 YAML 文档 | 可分别识别别名节点及两份文档，适合拦截不安全的图形操作。 |
 | 把端口替换成缺少必需变量的表达式 | 官方解析返回缺失变量错误，位置指向 api 的 ports。 |
 
-样例区间随换行编码变化，不能硬编码。上述验证只覆盖单点修改，尚未验证通用来源追踪、复杂合并和性能。实现前以[验收条件](01-requirements.md)建立回归样例。
+样例区间随换行编码变化，不能硬编码。4.2 已将单点修改纳入[局部修改预览测试](../packages/compose-core/tests/preview.test.mjs)。引擎逐环境区分文件变化与生效字段变化，遇到共享别名、映射意外增加或合并时不返回候选稿。
 
 参考：[YAML 文档模型](https://eemeli.org/yaml/) · [Compose 合并规则](https://docs.docker.com/reference/compose-file/merge/) · [规范化基准](https://docs.docker.com/reference/cli/docker/compose/config/)

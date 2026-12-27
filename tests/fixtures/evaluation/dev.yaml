@@ -1,0 +1,20 @@
+services:
+  api:
+    image: "demo:${DEV_TAG:-dev}"
+    environment:
+      - MODE=dev
+      - ADD=added
+    ports:
+      - target: 80
+        host_ip: 127.0.0.1
+        published: "8080"
+        protocol: tcp
+      - "127.0.0.1:8081:80"
+    volumes:
+      - type: volume
+        source: next
+        target: /data
+    command: ["start", "z", "a"]
+    entrypoint: ["new", "arg"]
+    healthcheck:
+      test: ["CMD", "check", "z", "a"]

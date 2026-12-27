@@ -1,0 +1,21 @@
+services:
+  api:
+    image: "demo:${TAG:-base}"
+    environment:
+      MODE: common
+      KEEP: base
+    ports:
+      - "127.0.0.1:${HTTP:-8080}:80"
+      - "127.0.0.1:8080:80/udp"
+    volumes:
+      - old:/data:ro
+      - cache:/cache
+    command: ["start", "old"]
+    entrypoint: ["old"]
+    healthcheck:
+      test: ["CMD", "old"]
+      interval: 10s
+volumes:
+  old: {}
+  cache: {}
+  next: {}

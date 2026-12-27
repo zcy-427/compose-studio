@@ -5,6 +5,8 @@ export { analyzeTopology } from './topology.ts'
 export type { Dependency, Topology, TopologyAnalysis, TopologyIssue } from './topology.ts'
 export { analyzePorts } from './ports.ts'
 export type { PortAnalysis, PortConflict, UnverifiedPort } from './ports.ts'
+export { previewEdit } from './preview.ts'
+export type { EditPreview, EnvironmentImpact, PreviewInput, ScalarEdit } from './preview.ts'
 export type {
   EnvironmentInput, Evaluation, EvaluationIssue, FieldSource, Origin,
   VariableBinding, VariableScope, Value

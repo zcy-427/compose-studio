@@ -1,0 +1,11 @@
+# 开发环境 🧪
+x-common: &common
+  image: 'nginx:alpine' # 保留单引号
+  environment:
+    TITLE: "示例 #1"
+
+services:
+  web:
+    <<: *common
+    ports:
+      - "127.0.0.1:8080:80" # 只定位标量

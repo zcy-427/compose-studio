@@ -103,13 +103,14 @@ npm run setup
 npm run verify
 ```
 
-`setup` 按 `apps/web/package-lock.json` 安装依赖并准备无头 Chromium。更新依赖后重新执行。日常按目的选一个命令：
+`setup` 按 `packages/compose-core` 和 `apps/web` 各自的锁文件安装依赖并准备无头 Chromium。更新依赖后重新执行。日常按目的选一个命令：
 
 | 命令 | 检查范围 |
 |---|---|
-| `npm run check` | 快速检查测试脚本语法、Compose 配置、TypeScript 和 Vite 构建。不启动容器。 |
+| `npm run test:core` | 只做[配置引擎](../packages/compose-core/README.md)类型检查和公开接口测试。不需要浏览器或 Docker。 |
+| `npm run check` | 运行引擎检查，再检查实例测试脚本语法、Compose 配置、TypeScript 和 Vite 构建。不启动容器。 |
 | `npm run test:integration` | 仅对已准备好的部署镜像运行实例测试，等同于在 `apps/web` 运行 `npm test`。需预备部署文件中的 Studio、PostgreSQL 镜像及 `nginx:1.27-alpine`。不构建、不拉取，不证明当前源码已通过。 |
-| `npm run verify` | 与 [GitHub CI](../.github/workflows/studio.yml) 相同的完整路径：检查 Compose、补齐缺失的数据库和代理镜像、从当前源码构建临时 Studio 镜像，再运行实例测试。 |
+| `npm run verify` | 与 [GitHub CI](../.github/workflows/studio.yml) 相同的完整路径：运行引擎检查、检查 Compose、补齐缺失的数据库和代理镜像、从当前源码构建临时 Studio 镜像，再运行实例测试。 |
 
 完整验收已包含前端构建和集成测试，无需依次运行三条命令。构建可能下载依赖，实例启动阶段禁止拉取镜像。测试覆盖数据库迁移、访问边界、断连恢复、目录权限和跨会话偏好，含约一分钟的真实会话过期等待。
 

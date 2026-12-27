@@ -1,4 +1,7 @@
 /.codegraph/
+/apps/api/target/
+/apps/web/dist/
+/deploy/local/
 node_modules/
 .env
 .env.*

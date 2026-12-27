@@ -1,0 +1,48 @@
+:root {
+  font: 15px/1.6 system-ui, "Microsoft YaHei", sans-serif;
+  color-scheme: light;
+  --bg: #fff; --ink: #192230; --secondary: #536274; --line: #dfe5ed;
+  --soft: #f4f6fa; --accent: #215dcc; --warn: #ae400b;
+  background: var(--bg); color: var(--ink);
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p { margin: 0 }
+.wrap { width: min(1140px, 90%); margin: auto }
+header { border-bottom: 1px solid var(--line) }
+header .wrap { height: 65px }
+.row, strong, button, .actions, td span { display: flex; align-items: center; gap: 9px }
+.row { justify-content: space-between }
+strong { font-size: 18px; letter-spacing: -.45px }
+svg { flex: none }
+strong svg, .empty svg, td svg, summary { color: var(--accent) }
+.actions { gap: 18px; font-size: 14px; color: var(--secondary) }
+button, input { font: inherit; color: inherit; background: transparent; border: 0; border-radius: 6px; padding: 7px 10px }
+button, summary { cursor: pointer; font-size: 14px; font-weight: 500 }
+button:hover, code { background: var(--soft) }
+button:disabled { cursor: wait; opacity: .65 }
+.primary, .primary:hover { background: var(--accent); color: var(--bg); padding: 9px 18px }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+main.wrap { padding: clamp(32px, 6vh, 68px) 0 }
+h1 { font-size: 32px; letter-spacing: -.6px; margin-bottom: 34px }
+h2 { font-size: 18px; line-height: 36px }
+.layout { display: flex; gap: 5%; align-items: flex-start }
+section { flex: 1; min-width: 0 }
+section .row { padding-bottom: 12px; border-bottom: 1px solid var(--line) }
+section button, p, th { color: var(--secondary) }
+.empty { padding: clamp(48px, 10vh, 120px) 0; text-align: center }
+h3 { margin: 14px 0 5px; font-size: 20px }
+details { margin: 18px auto 0; max-width: 610px }
+summary { width: fit-content; margin: auto }
+ol { text-align: left; padding-left: 25px; font-size: 14px }
+code { display: block; margin: 6px 0 12px; padding: 8px; overflow-wrap: anywhere }
+.warning { color: var(--warn) }
+.prompt { margin: 7vh auto; max-width: 380px; display: grid; gap: 20px; justify-items: start }
+label, input { width: 100% }
+input { border: 1px solid var(--secondary); margin-top: 6px }
+@media (max-width: 800px) {
+  .layout { display: block }
+  h1 { font-size: 26px; margin-bottom: 20px }
+  .actions { gap: 2px }
+  .actions span { display: none }
+  strong { font-size: 16px }
+}

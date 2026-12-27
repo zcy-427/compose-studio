@@ -1,0 +1,15 @@
+**
+!apps/
+!apps/api/
+!apps/api/pom.xml
+!apps/api/src/**
+!apps/web/
+!apps/web/package*.json
+!apps/web/index.html
+!apps/web/tsconfig.json
+!apps/web/src/**
+!deploy/
+!deploy/launch.sh
+deploy/local/
+**/node_modules/
+**/.env*

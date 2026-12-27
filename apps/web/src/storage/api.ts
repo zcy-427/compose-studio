@@ -1,0 +1,23 @@
+export type Session = { accessMode: 'local' | 'password' | 'proxy'; granted: boolean; csrfToken: string }
+export type Preferences = { language: 'zh-CN'; theme: 'light' | 'dark'; panel: 'expanded' | 'collapsed' }
+export type Settings = { revision: number; preferences: Preferences }
+export type Workspace = { session: Session; settings: Settings }
+export type Failure = 'database' | 'offline' | 'conflict' | 'denied' | 'unknown'
+
+export async function request<T>(path: string, method = 'GET', session?: Session, data?: unknown): Promise<T> {
+  const response = await fetch('/api/v1/' + path, {
+    method, cache: 'no-store', signal: AbortSignal.timeout(8500),
+    headers: session ? { 'X-CSRF-TOKEN': session.csrfToken, 'Content-Type': 'application/json' } : {},
+    body: JSON.stringify(data)
+  }).catch(() => { throw 'offline' })
+  if (response.status === 503) throw 'database'
+  if (response.status === 409) throw 'conflict'
+  if (response.status === 401 || response.status === 403) throw 'denied'
+  if (!response.ok) throw 'unknown'
+  return response.status === 204 ? undefined as T : response.json()
+}
+
+export async function loadWorkspace(session: Session): Promise<Workspace> {
+  const settings = await request<Settings>('settings')
+  return { session, settings }
+}

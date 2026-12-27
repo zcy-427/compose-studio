@@ -1,0 +1,47 @@
+name: compose-studio
+services:
+  db:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_DB: studio
+      POSTGRES_USER: studio
+      POSTGRES_PASSWORD_FILE: /credentials/spring.datasource.password
+    entrypoint: ["/bin/bash", "/init-db.sh"]
+    volumes:
+      - database:/var/lib/postgresql/data
+      - credentials:/credentials
+      - ./init-db.sh:/init-db.sh:ro
+    networks: [storage]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "studio"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  studio:
+    image: compose-studio:0.1.0
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SPRING_CONFIG_IMPORT: configtree:/credentials/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db/studio?connectTimeout=3&socketTimeout=5
+    volumes:
+      - credentials:/credentials:ro
+    networks: [default, storage]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+networks:
+  storage:
+    internal: true
+volumes:
+  database:
+  credentials:

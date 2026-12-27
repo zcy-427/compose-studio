@@ -20,7 +20,7 @@
 
 ## 2. 实施阶段目录规划
 
-4.1 的正式入口是[工作台](../apps/web/src/main.tsx)、[实例服务](../apps/api/src/main/java/studio/compose/Studio.java)和[部署配置](../deploy/compose.yaml)。[GitHub Actions](../.github/workflows/studio.yml) 构建实例镜像并运行 [Playwright 实例测试](../apps/web/tests/instance.mjs)。下图同时列出后续模块；[4.2 配置引擎](specs/4.2-compose-engine.md)计划放在 `packages/compose-core/`。
+4.1 的正式入口是[工作台](../apps/web/src/main.tsx)、[实例服务](../apps/api/src/main/java/studio/compose/Studio.java)和[部署配置](../deploy/compose.yaml)。[4.2 配置引擎](specs/4.2-compose-engine.md)先提供[单文件分析入口](../packages/compose-core/README.md)。[GitHub Actions](../.github/workflows/studio.yml) 先验证引擎，再构建实例镜像并运行 [Playwright 实例测试](../apps/web/tests/instance.mjs)。下图同时列出后续模块。
 
     compose-studio/
       apps/web/src/

@@ -21,4 +21,6 @@ npm run verify
 
 首次使用或前端依赖变化时执行 `setup`，日常完整验收只需 `npm run verify`。无需先启动本机实例。验收构建独立镜像并使用临时端口和数据卷，详见[命令与检查范围](deploy/README.md#verification)。
 
-[部署、离线启动与故障恢复](deploy/README.md) · [4.1 验收](docs/specs/4.1-instance.md) · [设计文档](docs/01-requirements.md)
+[部署、离线启动与故障恢复](deploy/README.md) · [规格与任务索引](docs/specs/README.md) · [4.1 验收记录](docs/07-acceptance.md#instance-acceptance) · [设计文档](docs/01-requirements.md)
+
+参与开发请先看[按 Issue 独立开发与交付](docs/delivery.md)。

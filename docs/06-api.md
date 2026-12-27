@@ -1,104 +1,173 @@
-# Compose Studio API 契约
+# Compose Studio 实例 API 契约
 
-第二阶段评审稿 · [数据字典](05-database.md) · [快照结构](04-system-design.md) · [需求编号](01-requirements.md)
+[数据字典](05-database.md) · [快照结构](04-system-design.md) · [需求编号](01-requirements.md) · [验收场景](07-acceptance.md)
 
-## 1. 约定
+## 1. 接口约定
 
-前缀 /api/v1，JSON 字段用 lowerCamelCase。路径中的 {id} 为当前资源 UUID。浏览器与服务端同源，使用服务端会话；写请求校验 CSRF 令牌，登录和退出后重新获取。请求日志不记录敏感正文、令牌、密码或分享链接。下表为设计契约，尚未部署。
+4.1 已实现会话、实例偏好和工作目录列表，其余接口为设计基线。浏览器访问自己的 Studio 实例，前缀 `/api/v1`，JSON 使用 lowerCamelCase，时间使用 UTC。下文 `P` 代表 `/projects/{projectId}`。资源 ID 为 UUID；文件和环境用项目内键。方法列中的 `P/…` 均在项目前缀下展开。
 
-- 成功：读取和更新返回 200，创建返回 201，退出、删除和撤销返回 204。单个资源直接返回对象，列表返回 {items,nextCursor}。列表参数 cursor、limit（默认 20，上限 100），按更新时间和 ID 稳定分页。
-- 项目详情为 {id,name,revision,snapshot,updatedAt}，snapshot 见系统设计。项目列表只含摘要。版本号 versionNo 用于展示，versionId 用于引用，revision 用于防止覆盖。
-- 对当前项目或模板的修改带 expectedRevision。删除使用查询参数，其他操作使用 JSON 正文。未登录 401，角色不足 403，非本人私有资源或无效分享统一 404。
-- 建议初始限制：每个项目最多 50 份源文件，单文件 1 MiB，原文合计 5 MiB，按 UTF-8 计。超限返回 413，不截断内容。无效 YAML 允许本地保存，云端保存需通过结构校验；语法正确但存在端口冲突的项目允许保存及建立诊断样例。
+- 同源会话使用 CSRF 防护，写请求提交当前令牌。统一密码只在建立访问会话时传入；本机或反向代理模式由部署配置决定。项目列表、文件、历史和备份均检查实例访问。禁止在请求日志记录正文、路径中的敏感值、密码和令牌。
+- 读取、更新返回 200，创建 201，无正文成功 204，异步受理 202 并返回任务 ID。列表为 `{items,nextCursor}`；以 cursor 续页，limit 默认 20、上限 100，按指定排序键及 ID 稳定分页。
+- 项目权限取决于当前入口、实际挂载和编辑权。请求只引用 rootId、项目入口和相对路径，不接受宿主机绝对路径。挂载项目由服务端解析目标；不能用提交的快照、文件名或项目别名扩大范围。
+- 修改已有项目时携带 `expectedRevision` 及当前编辑租约。用 `X-Edit-Lease` 传服务端签发的会话与标签页绑定凭据，服务端验证项目、入口、代次与时效。读取不要求编辑权。获取、续期、接管、释放按租约契约，不递增项目内容修订。
+- 建议保留原始输入保护上限：一个配置集 50 份源文件，单份 1 MiB、原文合计 5 MiB，按 UTF-8 计。超限不截断，不把输入限制当作用户配额；不限制工作目录的项目总数。
 
-## 2. 端点清单
+## 2. 访问、目录和项目
 
-### 身份与偏好
+4.1 先调用 `GET /session` 建立会话，`accessMode` 为 `local`、`password` 或 `proxy`。使用同源 Cookie；所有写请求（包括解锁、退出）在 `X-CSRF-TOKEN` 头传入当前 `csrfToken`。退出返回 204，重新访问需获取新会话。代理入口每次请求均校验网关注入的秘密，见[部署说明](../deploy/README.md)。
 
-| 方法与路径 | 请求 | 返回与权限 |
+4.1 的 `PATCH /settings` 仅接受下例两个字段，提交完整偏好。语言为 `zh-CN` 或 `en`，主题为 `light` 或 `dark`，右侧偏好面板为 `expanded` 或 `collapsed`。返回更新后的设置；旧修订返回 409，未知字段或非法选项返回 400。服务配置、备份策略暂为空数组和空对象。
+
+```json
+{"expectedRevision":0,"preferences":{"language":"zh-CN","theme":"dark","panel":"expanded"}}
+```
+
+`GET /roots` 按部署声明顺序分页，cursor 为从 0 开始的偏移。离线目录保留 ID，`available: false` 时不能操作，界面不展示权限。未声明任何目录返回 `{"items":[],"nextCursor":null}`。
+
+| 方法与路径 | 请求 | 返回与约束 |
 |---|---|---|
-| GET /session | 无 | 当前用户摘要或 null、csrfToken；游客可用 |
-| POST /users | email、password、displayName | 创建账号，默认 USER，不接受角色参数 |
-| POST /session | email、password | 登录，返回用户摘要和新令牌 |
-| DELETE /session | 无 | 会话失效 |
-| PATCH /me | displayName、locale、theme 中至少一项 | 更新本人偏好，不含 AI 密钥 |
+| GET /session | 无 | accessMode、granted、csrfToken。未解锁时不返回目录或项目内容。 |
+| POST /session | password，仅统一密码模式 | 验证后建立访问会话，返回新的会话摘要；无账号注册。 |
+| DELETE /session | 当前会话 | 结束访问，旧会话不得继续持锁写入。 |
+| GET /settings | 无 | revision、preferences、providers、backupPolicy，排除秘密。 |
+| PATCH /settings | expectedRevision、完整的 preferences | 4.1 只更新偏好。接口与保留策略待后续扩展，不能提交密钥、扩大挂载权限或改变访问认证。 |
+| GET /roots | 无 | id、name、mode、available，不暴露宿主绝对路径。 |
 
-### 项目与版本（本人）
+以下目录扫描及项目接口属于后续设计。
 
-| 方法与路径 | 请求 | 结果 |
+| 方法与路径 | 请求 | 返回与约束 |
 |---|---|---|
-| GET /projects | q、cursor、limit | 只列当前用户项目 |
-| POST /projects | name、snapshot | 新建云项目；本地转云、模板复制均使用此入口 |
-| GET /projects/{id} | 无 | 返回完整工作副本 |
-| PUT /projects/{id} | expectedRevision、name、snapshot | 原子保存整个工作副本，返回新详情 |
-| POST /projects/{id}/copies | name、expectedRevision | 复制当前已保存内容，不复制版本、分享或权限 |
-| DELETE /projects/{id} | expectedRevision | 按数据库删除规则清理 |
-| GET /projects/{id}/versions | cursor、limit | 按 versionNo 倒序列出摘要 |
-| POST /projects/{id}/versions | expectedRevision、label | 从已保存工作副本创建版本 |
-| GET /projects/{id}/versions/{versionId} | 无 | 版本及快照，客户端本地比较 |
-| POST /projects/{id}/restorations | expectedRevision、versionId、label | 返回 {project,version}，旧版本仍可读 |
+| POST /roots/{rootId}/scans | 可选 relativePath | 在授权范围内刷新项目和候选文件，报告歧义、未分配项及不可用目录。 |
+| GET /projects | rootId、q、可选 includeExcluded | 按入口返回摘要，包含项目 ID、目录、相对路径、权限、服务与文件数、最近修改时间；支持跨目录检索。 |
+| POST /projects | name、kind、可选 rootId/relativePath、初始安全快照或 templateId 及非敏感参数 | 新建或导入独立工作副本，返回项目详情。发现已有项目时关联其入口，不覆盖原文。模板不合并到既有项目。 |
+| GET P | 挂载时指定 rootId 和入口相对路径 | id、name、kind、revision、metadata、入口权限、编辑状态及草稿摘要。 |
+| PATCH P | expectedRevision、name 或 metadata | 修改显示名、组合、布局或配置策略；返回新 revision，不直接改名或重写磁盘文件。 |
+| POST P/copies | 来源修订、name、可选目标目录和 snapshotId | 从可读项目或历史另建独立副本，检查目标可写及重名。只读来源无需持锁，不能借此改动来源。 |
+| PUT /roots/{rootId}/exclusions | relativePath、expectedRevision、excluded | 移除或恢复管理入口。只更改发现记录，不删除物理目录；有未处理编辑时先协调。 |
 
-### 分享与模板
+## 3. 编辑权、草稿与写盘
 
-| 方法与路径 | 请求 | 结果 |
+| 方法与路径 | 请求 | 返回与约束 |
 |---|---|---|
-| POST /projects/{id}/shares | versionId、snapshot | 校验所有权和脱敏副本，返回 {id,token}，令牌仅此一次返回 |
-| GET /projects/{id}/shares | 无 | 本人查看版本、创建时间和撤销状态，不含令牌 |
-| POST /share-access | token | 匿名读取返回脱敏快照，不设置登录态；令牌放在前端链接片段中，不进 URL 查询参数 |
-| DELETE /shares/{id} | 无 | 本人撤销 |
-| GET /templates | scope=public 或 mine、q、cursor、limit | 默认公开列表；mine 需登录 |
-| GET /templates/{id} | 无 | 已公开或本人副本；只读 |
-| POST /templates | name、snapshot、可选 sourceVersionId、previousId | 本人创建私有副本；不接受直接发布 |
-| PUT /templates/{id} | expectedRevision、name、snapshot | 仅本人私有或已驳回副本；已发布内容另建副本 |
-| POST /templates/{id}/submissions | expectedRevision | 本人送审，返回新状态 |
-| GET /components | category、q | 返回启用组件及中英文标签，游客可用 |
+| POST P/leases | tabId、挂载入口、可选 takeover 和已见 generation | 成功返回 lease、generation、expiresAt。占用时仅提示设备类型、活动时间和可否接管。接管须先处理旧会话未保存内容，失联等到超时。 |
+| PUT P/lease | 当前租约 | 续期，返回 expiresAt。 |
+| DELETE P/lease | 当前租约 | 释放；旧代次不可再次使用。 |
+| GET P/files | 入口、可选目录或变化游标 | 文件树或变化清单，含 fileId、path、kind、diskRevision 和异常状态；不自动返回内容。 |
+| GET P/files/{fileId} | 入口及文件键 | 明确打开获准文件，返回 path、text、diskRevision。敏感变量文件仅经用户主动选择后按会话处理，不缓存、记录或纳入快照。 |
+| GET P/draft | 无 | 当前安全快照、baseFiles、dirtyFiles、pending、acceptedRisks、omissions 和项目修订。 |
+| PUT P/draft | expectedRevision、snapshot、baseFiles、dirtyFiles、pending、omissions、可选 retiredRiskIds | 仅存安全草稿，返回 revision 和排除提示。接受语法未完成的安全文本；校验快照结构、路径和引用。retiredRiskIds 仅撤销失效的风险确认，不能授予确认。不会写入真实文件。 |
+| POST P/saves | expectedRevision、requestId、baseFiles、confirmations、risks、confirmedRiskIds | 服务器核对已冻结草稿的完整修改集、租约、保护结果、原稿完整性和磁盘版本；返回批次结果及逐文件新版本。不存在单文件保存入口。 |
+| GET P/saves/{requestId} | 保存请求 ID | 返回批次状态、revision、各文件结果和可用的恢复点。网络中断先查询。 |
+| POST P/file-removals | expectedRevision、逐项确认的 fileId 和 diskRevision | 限明确选择的可删配置文件，优先回收；返回结果与可恢复条目。不能递归删除项目。 |
+| GET P/recycle | 无 | 本项目可恢复的条目及原相对路径。 |
+| POST P/recycle/{id}/restorations | expectedRevision、确认目标 | 检查可写及路径冲突后还原，不覆盖同名文件。 |
 
-### 管理员
+**保存前置条件**：客户端先提交最新安全草稿，等待确认修订，再提交保存批次。现有文件必须提供上次读取的 diskRevision，新建文件显式声明预期不存在。服务端以草稿与基线核对实际改动，不接受只提交部分修改的请求。保护确认绑定到具体变更和受影响环境；尚未确认、会话值被排除导致无法忠实写回、目标失锁或外部修改均不能静默跳过。
 
-| 方法与路径 | 请求 | 结果 |
-|---|---|---|
-| GET /admin/users | q、status、cursor、limit | 账号摘要，不含项目内容 |
-| PATCH /admin/users/{id} | status | 启用或停用 |
-| GET /admin/templates | status、cursor、limit | 审核队列与已发布条目 |
-| GET /admin/templates/{id} | 无 | 仅已提交副本和审核历史，不读取关联私有版本 |
-| POST /admin/templates/{id}/reviews | expectedRevision、decision、reason | 审核或下架；驳回、下架必填原因 |
-| GET /admin/components | q、cursor、limit | 含停用项 |
-| POST /admin/components | slug、labels、category、preset | 新建组件 |
-| PUT /admin/components/{id} | expectedRevision、labels、category、preset、enabled | 修改或停用 |
-| GET /admin/statistics | 无 | 用户、项目数量与各模板状态计数 |
+### 保存时的两类确认
 
-## 3. 走查契约：编辑开发端口后保存
+- `confirmations` 仅用于受保护差异，按变更组和受影响环境核对。未确认返回 `PROTECTION_PENDING`，即使风险已确认也不能写盘。
+- `risks` 是浏览器对冻结修订和受影响环境检查后得到的全部一般错误，包含此前已确认的项。可持久化项采用[确认记录](05-database.md)的四个字段；依赖会话值的项只传随机 riskId、code、environmentId 和 `sessionOnly: true`，不传求值结果。仅缺少必需变量、警告和未验证项不列入。
+- `confirmedRiskIds` 列出本次明确接受的风险标识，另含会话内仍有效的确认标识。服务端按项目匹配已存记录，标识和事实均一致才可复用。缺少确认返回 409 和待确认标识，不写盘。确认后以新 requestId 重提；修订或输入有变化则先重算。若本批错误已修复，随草稿提交 retiredRiskIds；不因其他环境未参与检查而删除其记录。整批成功后仅记入可持久化的确认。
+- 三个数组均必传，无项用 `[]`。服务端独立检查待写 YAML 语法，不接受用风险确认绕过。快照结构校验只检查封装及内部引用，不以 Compose 服务引用无效为由拒存草稿。
 
-1. GET /projects/{id} 得到 revision 7。用户修改开发覆盖文件，客户端只变更对应文本。预览上传内容，PUT 提交 expectedRevision 7、项目名和完整快照。
-2. 成功返回 revision 8。若另一窗口已保存，返回 HTTP 409，示例：
+### 示例：手动保存开发端口
+
+1. 在可写入口取得租约，读取项目 revision 7。开发覆盖文件的键为 dev-file，磁盘版本 d3。把 8080 改为 8081，其他文件无变化，生产无影响。`PUT P/draft` 成功返回 revision 8，此时磁盘仍为 d3。
+2. `Ctrl + S` 触发 `POST P/saves`，请求携带编辑租约和 CSRF 令牌。此例只有一份文件变动：
 
        {
-         "code": "PROJECT_REVISION_CONFLICT",
-         "message": "云端已有更新，当前草稿仍保留。",
-         "currentRevision": 8
+         "expectedRevision": 8,
+         "requestId": "11111111-1111-4111-8111-111111111111",
+         "baseFiles": [{"fileId":"dev-file","path":"compose.dev.yaml","diskRevision":"d3"}],
+         "confirmations": [],
+         "risks": [],
+         "confirmedRiskIds": []
        }
 
-3. 客户端取回云端详情并在本地比较，用户选择另存副本或合并后重新提交。禁止直接换成新修订号自动重试。
-4. 建立版本请求示例：POST /projects/{id}/versions，正文如下。创建成功返回 id、versionNo、sourceRevision、label、createdAt。
+3. 成功示例（200）：
 
-       {"expectedRevision":8,"label":"开发端口改为 8081"}
+       {
+         "requestId":"11111111-1111-4111-8111-111111111111",
+         "state":"SAVED","revision":9,
+         "results":[{"fileId":"dev-file","state":"WRITTEN","diskRevision":"d4"}]
+       }
 
-5. 在独立只读预览确认分享内容后，以版本 ID 和脱敏快照建立分享。匿名访问只能获得该副本，不返回所有者邮箱、私有文件路径或历史。
+4. 若外部编辑器先改了文件，则在写前返回 409。例如：
 
-## 4. 错误与本地能力边界
+       {
+         "code":"DISK_CONFLICT","currentRevision":8,
+         "conflicts":[{"fileId":"dev-file","expected":"d3","actual":"d5"}],
+         "message":"开发覆盖文件已在外部修改，草稿仍保留。"
+       }
 
-| 状态 | 代码示例 | 客户端行为 |
+5. 取回磁盘文本，三方比较并明确选择，更新草稿和基线后建立新批次。禁止直接替换版本号自动重试。同一 requestId 只对应同一次请求，内容不同拒绝复用。中断后按批次查询 PREPARED、WRITING、SAVED、ROLLED_BACK 或 RECOVERY_REQUIRED；部分失败列出逐项结果，不返回虚假成功。
+
+### 反例：改动后仍有端口冲突
+
+沿用修订 8，假设只在开发文件添加注释，api 和 web 仍同时占用 8080。此前未确认过此冲突，保存请求的 `risks` 包含下列一项：
+
+    {
+      "riskId":"22222222-2222-4222-8222-222222222222",
+      "code":"PORT_CONFLICT","environmentId":"dev",
+      "facts":{"services":["api","web"],"hostIp":"127.0.0.1","published":8080,"protocol":"tcp"}
+    }
+
+若 `confirmedRiskIds` 为空且没有其他阻塞项，返回 409，磁盘仍为 d3：
+
+    {
+      "code":"RISK_CONFIRMATION_REQUIRED","currentRevision":8,
+      "pendingRiskIds":["22222222-2222-4222-8222-222222222222"]
+    }
+
+用户选择“仍然保存”后，将上述标识放入 `confirmedRiskIds`，换用新 requestId 再提交。成功后只改镜像时，`risks` 仍含该项，`confirmedRiskIds` 可为空。若先修复再撤销，草稿提交时用 `retiredRiskIds` 注销旧标识，复发项必须使用新标识。
+
+## 4. 历史与 Git
+
+| 方法与路径 | 请求 | 返回与约束 |
 |---|---|---|
-| 400 / 422 | INVALID_REQUEST / INVALID_SNAPSHOT | 结构错误返回字段路径，定位到对应文件或表单；不回显敏感内容 |
-| 401 / 403 | LOGIN_REQUIRED / FORBIDDEN | 保留本地草稿，分别提示登录或权限不足 |
-| 404 | NOT_FOUND | 链接失效或资源不可访问，不透露所有者 |
-| 409 | PROJECT_REVISION_CONFLICT / REVIEW_CONFLICT | 取回最新状态供比较，不自动覆盖 |
-| 413 / 429 | SIZE_LIMIT / RATE_LIMIT | 显示限制或重试时间，允许本地下载 |
-| 5xx / 断网 | SERVICE_UNAVAILABLE | 保留编辑状态；创建操作结果不明时先查询，避免重复创建 |
+| GET P/snapshots | kind、cursor、limit | 按创建时间倒序返回检查点、正式版本和恢复点摘要。 |
+| POST P/snapshots | expectedRevision、kind、label、可选 versionTag、description 或 reason | 返回 id、kind、sourceRevision、createdAt，正式版本另有 versionNo。自动恢复点也可由保存流程创建。 |
+| GET P/snapshots/{id} | 无 | 返回安全快照和来源，用于差异预览或局部恢复。 |
+| POST P/snapshots/{id}/promotions | expectedRevision、label、说明 | 从恢复点创建正式版本。 |
+| DELETE P/snapshots/{id} | expectedRevision 查询参数 | 仅可删未被恢复流程依赖的检查点或恢复点，不能改写正式历史。 |
+| POST P/restorations | expectedRevision、snapshotId、label、确认信息 | 完整回退，返回新工作副本修订与新正式版本。局部恢复走普通编辑与草稿流程。 |
+| GET P/git/status | 入口 | 返回仓库是否可用、当前分支和文件状态。 |
+| GET P/git/history | fileId、cursor、limit | 授权文件的本地提交历史。 |
+| GET P/git/files/{fileId} | 本地提交标识 | 返回授权范围内历史文本，浏览器与工作副本或另一版本比较。无远端和 Git 写操作。 |
 
-F01–F06 的文件读写、布局、检查、比较与环境求值均在本地完成。F07–F08 通过项目、版本、模板和分享接口实现。F09 默认由浏览器按用户确认的内容直连兼容端点；目标需允许浏览器跨域访问，不能直连时说明原因，不静默转发。生成、解释、诊断、辅助修改均不直接写云项目。F10 使用管理接口；F11 的语言和主题支持本地切换，登录后可保存偏好。
+## 5. 资源库、对话与实例备份
 
-## 5. 实施验收顺序
+资源库、设置和备份属于实例。项目对话单独校验对话修订，不改配置修订，写入仍需项目编辑权。实例备份与恢复任务共用任务查询入口。
 
-先跑本地多环境案例，再验证云端保存与双窗口冲突。随后检查跨账号访问、撤销分享与模板审核，最后验证 AI 关闭、请求失败、提案过期三种情况均不修改现有内容。接口自动化测试应使用临时账号与虚构配置。
+| 方法与路径 | 请求 | 返回与约束 |
+|---|---|---|
+| GET /templates | q、category、stack、favorite、sort | 按技术栈交集筛选；支持收藏、创建时间、更新时间、使用次数。 |
+| GET /templates/{id} | 无 | 脱敏配置、预览所需元数据、说明和参数定义。 |
+| POST /templates | name、category、snapshot、parameters、说明 | 从预览确认的安全快照创建实例模板。 |
+| PATCH /templates/{id} | expectedRevision、favorite 或模板修改 | 更新收藏或修订，已有项目不跟随修改。 |
+| GET /components | q、category | 返回内置和实例自定义组件及适用预设。 |
+| POST /components | name、category、preset | 添加、复制或导入单个脱敏组件。 |
+| PUT /components/{id}、DELETE /components/{id} | expectedRevision，更新另带预设 | 编辑或删除自定义组件；删除用查询参数。导出由浏览器生成文件。 |
+| GET P/conversations、GET P/conversations/{id} | 列表或指定会话 | 只返回已脱敏的历史，不自动附带源码。 |
+| POST P/conversations、PATCH P/conversations/{id} | title、可选脱敏消息；更新携带会话记录修订 | 新建、重命名或追加安全消息。临时对话不调用。 |
+| DELETE P/conversations/{id}、DELETE P/conversations | 确认范围 | 删除单条会话或清空项目对话。 |
+| GET /backups、POST /backups | 列表或手动创建 | 返回备份记录或任务 ID；定时任务使用相同数据边界。 |
+| GET /backups/{id}、GET /backups/{id}/download | 任务 ID | 状态或成功生成的备份文件。 |
+| POST /backups/inspections | 备份 ID 或上传的备份包 | 返回检查标识、格式兼容性、缺失映射与冲突，不切换实例。 |
+| POST /backup-restorations | 检查标识、目录映射、明确确认 | 先生成恢复前备份，再恢复实例状态；不覆盖工作目录。返回可查询的任务 ID。 |
 
+环境求值、差异、变量表、只读预览、文件包生成和基础快速修复在浏览器完成。AI 由浏览器按确认内容直连用户选择的兼容端点，不存在代发密钥、自动执行建议或向第三方同步项目数据的接口。
+
+## 6. 异常契约
+
+| HTTP 状态 | 代码示例 | 工作台响应 |
+|---|---|---|
+| 400 / 422 | INVALID_REQUEST、INVALID_SNAPSHOT | 显示字段位置和结构错误；不回显敏感正文，不判定为 Compose 写盘策略。 |
+| 422 | YAML_SYNTAX_ERROR | 返回 issues（fileId、line、column，行列从 1 开始），整批未写入；修复语法后再保存。 |
+| 409 | RISK_CONFIRMATION_REQUIRED | 展示 pendingRiskIds 对应的一般错误，允许返回修改或确认后重新提交。 |
+| 401 / 403 | ACCESS_REQUIRED、READ_ONLY、OUTSIDE_ROOT | 提示解锁或只读原因；保留会话稿，禁止越界。 |
+| 404 | NOT_FOUND | 刷新资源状态，不泄露宿主路径。 |
+| 409 | REVISION_CONFLICT、DISK_CONFLICT、LEASE_LOST、PROTECTION_PENDING | 分别重新比较、检查占用或确认差异；不得强制覆盖。 |
+| 413 | SIZE_LIMIT | 指出超限内容，不截断或假报成功。 |
+| 5xx / 断连 | ROOT_UNAVAILABLE、RECOVERY_REQUIRED、SERVICE_UNAVAILABLE | 保留会话原稿；已提交的写操作先核对批次结果，再恢复或重试。 |

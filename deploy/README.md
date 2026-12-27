@@ -22,6 +22,42 @@ docker compose -f deploy/compose.yaml up -d --no-build --pull never
 
 保持同一 Compose 项目名并保留 **database**（PostgreSQL 数据和迁移记录）与 **credentials**（首次随机生成的数据库连接凭据）两个卷。不要加 `-v`，也不要单独更换其中一个。工作目录是独立挂载，不属于数据卷。4.1 不执行备份，不要把备份输出挂进工作目录。
 
+## 授权目录
+
+在 `deploy/roots.json` 声明目录，默认是空数组。下例的名称仅为演示：
+
+```json
+[
+  {"key":"dev","name":"开发","mode":"RW"},
+  {"key":"prod","name":"生产","mode":"RO"}
+]
+```
+
+在 `deploy/local/mounts.yaml` 中放入对应的覆盖配置，替换为已存在的目录。应用用户为 10001:10001，需能遍历和读取目录；读写目录还需要写权限。
+
+```yaml
+services:
+  studio:
+    volumes:
+      - type: bind
+        source: /srv/dev
+        target: /workspace/dev
+        bind: {create_host_path: false}
+      - type: bind
+        source: /srv/prod
+        target: /workspace/prod
+        read_only: true
+        bind: {create_host_path: false}
+```
+
+```sh
+docker compose -f deploy/compose.yaml -f deploy/local/mounts.yaml up -d --no-build --pull never --force-recreate studio
+```
+
+后续命令也要带相同的 `-f` 参数。只允许单段 key（字母、数字、下划线或连字符，最多 64 字符）。同一目录保持相同的 key，不能给不同目录重复使用。挂载目标必须是 `/workspace/<key>`。不要挂载整个宿主文件系统、Docker Socket 或数据库目录。
+
+可读的空目录显示“可用”，不推断项目数量。保留声明、去掉对应挂载后重建服务，目录应显示“离线”，恢复挂载后沿用原 ID。若宿主路径不存在，Docker 会拒绝上述绑定；先移除该条挂载保留声明，不要用新建空目录代替原目录。宿主网络盘卸载后若仍可访问底层目录，需由部署者先撤销挂载。
+
 ## 访问方式
 
 默认 `local` 只允许回环地址或本机 Docker 桥接网关，Host 必须指向本机，不信任转发头。不要只改端口绑定来开放远程访问。远程使用前，先在本机配好密码或受信代理，在外层启用 HTTPS 并限制入口。不要把密钥写入 Compose、Git 或浏览器偏好。

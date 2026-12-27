@@ -1,7 +1,8 @@
 export type Session = { accessMode: 'local' | 'password' | 'proxy'; granted: boolean; csrfToken: string }
 export type Preferences = { language: 'zh-CN'; theme: 'light' | 'dark'; panel: 'expanded' | 'collapsed' }
 export type Settings = { revision: number; preferences: Preferences }
-export type Workspace = { session: Session; settings: Settings }
+export type Root = { id: string; name: string; mode: 'RO' | 'RW'; available: boolean }
+export type Workspace = { session: Session; settings: Settings; roots: Root[] }
 export type Failure = 'database' | 'offline' | 'conflict' | 'denied' | 'unknown'
 
 export async function request<T>(path: string, method = 'GET', session?: Session, data?: unknown): Promise<T> {
@@ -19,5 +20,12 @@ export async function request<T>(path: string, method = 'GET', session?: Session
 
 export async function loadWorkspace(session: Session): Promise<Workspace> {
   const settings = await request<Settings>('settings')
-  return { session, settings }
+  const roots: Root[] = []
+  let cursor: number | null = 0
+  do {
+    const page: {items: Root[]; nextCursor: number | null} = await request('roots?cursor=' + cursor)
+    roots.push(...page.items)
+    cursor = page.nextCursor
+  } while (cursor !== null)
+  return { session, settings, roots }
 }

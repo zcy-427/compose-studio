@@ -23,6 +23,6 @@ npm run verify
 
 只验证[配置引擎](packages/compose-core/README.md)时，运行 `npm run test:core`，不需要 Docker。引擎支持单文件分析、环境求值、服务拓扑、宿主端口冲突检查、局部修改预览和跨环境增量诊断，尚未接入工作台。
 
-[部署、离线启动与故障恢复](deploy/README.md) · [规格与任务索引](docs/specs/README.md) · [4.1 验收记录](docs/07-acceptance.md#instance-acceptance) · [设计文档](docs/01-requirements.md)
+[部署、离线启动与故障恢复](deploy/README.md) · [规格与任务索引](docs/specs/README.md) · [验收记录](docs/07-acceptance.md) · [设计文档](docs/01-requirements.md)
 
 参与开发请先看[按 Issue 独立开发与交付](docs/delivery.md)。

@@ -1,4 +1,4 @@
-import { analyzeSource, sourceLimits, previewEdit, previewImageOverride, type EnvironmentInput, type SourceFile }
+import { analyzeSource, sourceLimits, previewService, previewEdit, previewImageOverride, type EnvironmentInput, type SourceFile }
   from '../../../../packages/compose-core/src/index'
 import type { Candidate } from '../features/workspace/analysis'
 import type { ImportResult, PreviewRequest } from '../features/workspace/project'
@@ -41,6 +41,7 @@ async function read(selected: File[]): Promise<ImportResult> {
 
 function preview({ project, environmentId, edit, overlay }: PreviewRequest): Candidate | null {
   const input = { ...project, environmentId }
+  if ('target' in edit) return previewService(input, edit) ?? null
   if (overlay) {
     const result = previewImageOverride(input, edit, overlay)
     if (!result) return null

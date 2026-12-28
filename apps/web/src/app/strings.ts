@@ -1,5 +1,11 @@
 export const messages = {
   'zh-CN': {
+    addService: '添加服务', serviceName: '服务名', rename: '服务名', addPort: '新增端口', context: '构建上下文',
+    dockerfile: 'Dockerfile', restart: '重启策略', healthcheck: '健康检查', cpus: 'CPU 核数', mem_limit: '内存限制',
+    profiles: 'Profiles', interval: '检查间隔', timeout: '检查超时', retries: '重试次数', moreFields: '更多属性',
+    codeOnly: '仅代码', preset: '预设', custom: '自定义', command: '检查命令', preview: '预览',
+    duplicateService: '服务名已存在。', badService: '以字母或数字开头，只能包含字母、数字、点、短横线和下划线。',
+    inactive: '未启用', badValue: '请检查输入格式。', noImage: '镜像名不能含空格。', createService: '创建服务',
     undo: '撤销', redo: '重做', history: '操作历史', initial: '打开项目', typeCode: '编辑代码',
     moveNode: '移动节点', editProperty: '修改属性', createLayer: '创建覆盖并修改', across: '操作将影响以下环境，是否继续？',
     properties: '属性', published: '宿主机端口', target: '容器端口', image: '镜像', origin: '来源',
@@ -47,6 +53,12 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    addService: 'Add service', serviceName: 'Service name', rename: 'Service name', addPort: 'Add port', context: 'Build context',
+    dockerfile: 'Dockerfile', restart: 'Restart policy', healthcheck: 'Health check', cpus: 'CPUs', mem_limit: 'Memory limit',
+    profiles: 'Profiles', interval: 'Check interval', timeout: 'Check timeout', retries: 'Retries', moreFields: 'More properties',
+    codeOnly: 'Code only', preset: 'Preset', custom: 'Custom', command: 'Check command', preview: 'Preview',
+    duplicateService: 'Service name already exists.', badService: 'Start with a letter or digit. Use letters, digits, dots, hyphens or underscores.',
+    inactive: 'Inactive', badValue: 'Check the value format.', noImage: 'Image names cannot contain spaces.', createService: 'Create service',
     undo: 'Undo', redo: 'Redo', history: 'History', initial: 'Open project', typeCode: 'Edit code',
     moveNode: 'Move node', editProperty: 'Edit property', createLayer: 'Create override and edit', across: 'This affects the following environments. Continue?',
     properties: 'Properties', published: 'Host port', target: 'Container port', image: 'Image', origin: 'Source location',

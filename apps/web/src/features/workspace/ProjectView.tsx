@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, History, Undo2, Redo2, CodeXml, Columns2, FileCode2, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
+import { AlertTriangle, Plus, History, Undo2, Redo2, CodeXml, Columns2, FileCode2, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
 import type { Copy } from '../../app/strings'
 import { SourceEditor, type Cursor } from '../source/SourceEditor'
-import { Canvas } from '../topology/Canvas'
+import type { XYPosition } from '@xyflow/react'
+import { AddService, privateTarget } from './ServiceForm'
+import { Canvas, serviceDrag } from '../topology/Canvas'
 import { projectWorker, unassigned, type Environment, type Project } from './project'
 import { atSource, type Analysis, type Diagram, type Item, type Range } from './analysis'
 import { Properties } from './Properties'
@@ -43,6 +45,7 @@ function useAnalysis(files: Project['files'], environment: Environment) {
 
 export default function ProjectView({ project, dark, t, dirty, heading, importer }: Props) {
   const [history, setHistory] = useState(() => start(project))
+  const [adding, setAdding] = useState<{ position?: XYPosition }>()
   const [showHistory, setShowHistory] = useState(false)
   const { project: draft, layouts } = snapshot(history)
   const { files, environments } = draft
@@ -66,7 +69,17 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const selected = diagram && cursor?.fileId === active ? atSource(diagram, active, cursor.offset)?.id : undefined
   const stale = !!diagram && !!result && !result.diagram
 
-  const service = result?.diagram?.items.find(item => item.id === selected && item.properties?.length)
+  const service = result?.diagram?.items.find(item => item.id === selected && item.kind === 'service')
+  const destination = privateTarget(draft, env)
+  const target = files.find(f => f.id === destination)?.path ?? t.newLayer
+  const add = <button className="add-service" aria-label={t.addService} title={t.addService + ' · ' + target}
+    disabled={!result?.diagram} draggable={!!result?.diagram} onClick={() => setAdding({})}
+    onDragStart={e => {
+      e.dataTransfer.setData(serviceDrag, 'service')
+      e.dataTransfer.effectAllowed = 'copy'
+    }}>
+    <Plus size={17}/><span>{t.addService}<small>{target}</small></span>
+  </button>
   const changed = !!modified.length || !!Object.keys(layouts).length
   useEffect(() => {
     dirty(changed)
@@ -104,7 +117,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     if (!result || initial.current === env) return
     initial.current = env
     if (!result.diagram && issue?.fileId) goToIssue()
-    else if (!result.diagram || !result.diagram.items.length) setMode('code')
+    else if (!result.diagram) setMode('code')
   }, [result, env])
 
   function toCanvas() {
@@ -151,6 +164,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const properties = tab === 'properties' && service
   return <div className="editor" tabIndex={-1} ref={surface}
     onKeyDownCapture={e => {
+      if (adding) return
       if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) {
         // Keep native editing inside a not-yet-applied property input.
         if ((e.target as Element).closest('.properties input')) return
@@ -188,6 +202,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         {environments.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
       </select>
       <div className="history-tools">
+        {!sidebar && add}
         <button aria-label={t.undo} title={t.undo + ' (Ctrl+Z)'} disabled={!history.index}
           onClick={() => travel(history.index - 1)}><Undo2 size={17}/></button>
         <button aria-label={t.redo} title={t.redo + ' (Ctrl+Y)'} disabled={history.index === history.steps.length}
@@ -208,12 +223,13 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     </div>
     <div className="panes" data-mode={mode}>
       {sidebar && <nav className="file-tree">
+        {add}
         {list(t.layers, env.fileIds.map(id => files.find(f => f.id === id)!), true)}
         {list(t.other, others)}
         {list(t.unassigned, unused)}
       </nav>}
       <div className="canvas-pane" aria-label={t.canvas} role="region" inert={mode === 'code'} aria-hidden={mode === 'code'}>
-        {diagram ? <Canvas diagram={diagram} selected={selected} locate={locate} disabled={!result?.diagram}
+        {diagram ? <Canvas add={position => setAdding({ position })} diagram={diagram} selected={selected} locate={locate} disabled={!result?.diagram}
           positions={layouts[env.id]} move={(item, position) => {
             setHistory(h => moveNode(h, env.id, item, position))
             surface.current?.focus()
@@ -238,9 +254,9 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
               setNotice(false)
             }}/>
         </div>
-        {properties && <Properties key={properties.id} item={properties} project={draft} env={env} t={t}
-          locate={ref => source(ref.fileId, ref)} apply={(before, candidate) => {
-            setHistory(h => applyProperty(h, env.id, before, candidate))
+        {properties && <Properties names={result?.services ?? []} key={properties.id} item={properties} project={draft} env={env} t={t}
+          locate={ref => source(ref.fileId, ref)} apply={(before, candidate, rename) => {
+            setHistory(h => applyProperty(h, env.id, before, candidate, rename ? { previous: properties.name, name: rename } : undefined))
             source(candidate.file.id, candidate.range)
           }}/>}
         {visibleMerged && <div className="merged" role="region" aria-label={t.readonly}>
@@ -254,6 +270,15 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         </div>}
       </div>
     </div>
+    {adding && <AddService t={t} env={env} project={draft} names={result?.services ?? []}
+      cancel={() => setAdding(undefined)} create={(name, candidate) => {
+        const before = { fileId: active, start: cursor?.fileId === active ? cursor.offset : 0, end: cursor?.fileId === active ? cursor.offset : 0 }
+        setHistory(h => applyProperty(h, env.id, before, candidate, { name, position: adding.position }))
+        setAdding(undefined)
+        source(candidate.file.id, candidate.range)
+        if (adding.position && mode === 'canvas') setMode('canvas')
+        else if (!narrow() && !adding.position) setMode('split')
+      }}/>}
     {showHistory && <div className="history" role="region" aria-label={t.history}>
       <button aria-current={history.index === 0} onClick={() => travel(0)}>0 · {t.initial}</button>
       {history.steps.map((step, i) => <button key={i} aria-current={history.index === i + 1}

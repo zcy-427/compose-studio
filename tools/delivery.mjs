@@ -1,0 +1,203 @@
+import { spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { repo, url, checks, matchPR, validateBody, issueNumber, Pending, requireThat } from './delivery-policy.mjs'
+
+const fields = 'number,state,body,isDraft,headRepository,headRefName,headRefOid,baseRefName,baseRefOid,' +
+  'statusCheckRollup,reviewDecision,mergeable,mergeStateStatus,mergeCommit'
+
+function command(program, args, input) {
+  const result = spawnSync(program, args, { encoding: 'utf8', input, timeout: 90000, maxBuffer: 8388608 })
+  // Never print arguments, PR bodies or raw git/gh logs.
+  requireThat(!result.error && result.status === 0, program + ' ' + args[0] + ' 失败；请检查权限、网络及远程状态')
+  return result.stdout.trim()
+}
+
+function git(...args) { return command('git', args) }
+function candidate(staged = false, mergedBase) {
+  const branch = git('branch', '--show-current')
+  const issue = issueNumber(branch)
+  const head = git('rev-parse', 'HEAD')
+  const base = mergedBase ?? git('rev-parse', 'origin/main')
+  requireThat(!git('ls-files', '--others', '--exclude-standard') &&
+    !git('diff', '--name-only', ...(staged ? [] : ['HEAD'])), '存在未纳入验收的文件，请先逐项核对改动')
+  const tree = staged ? git('write-tree') : git('rev-parse', 'HEAD^{tree}')
+  requireThat((staged && head === base || git('show', '-s', '--format=%P', 'HEAD') === base) &&
+    tree !== git('rev-parse', base + '^{tree}'), '仅支持基于最新 origin/main 的单项改动和单个交付提交')
+  return { branch, issue, base, head, tree }
+}
+
+function verify(path) {
+  const before = candidate(true)
+  writeFileSync(path, '{}')
+  const result = spawnSync(process.execPath, [process.env.npm_execpath, 'run', 'verify'], { stdio: 'inherit' })
+  requireThat(result.status === 0 && !result.error, '完整验收失败')
+  requireThat(JSON.stringify(before) === JSON.stringify(candidate(true)), '验收期间工作树或基线已变化')
+  writeFileSync(path, JSON.stringify(before))
+  console.log('完整验收已关联到当前文件树和基线，尚未授权任何远程操作。')
+}
+
+function local() {
+  const path = git('rev-parse', '--git-path', 'studio-verify.json')
+  return {
+    verify: () => verify(path),
+    read() {
+      let proof
+      try { proof = JSON.parse(readFileSync(path, 'utf8')) } catch { proof = {} }
+      // A fetch after merging may have advanced origin/main. Only a recorded
+      // merge attempt can resume; open PRs must still match remote main.
+      const resume = proof.commit === git('rev-parse', 'HEAD') && /^[0-9a-f]{40}$/.test(proof.base)
+      const c = candidate(false, resume ? proof.base : undefined)
+      for (const args of [['origin'], ['--push', 'origin']]) {
+        const remote = git('remote', 'get-url', '--all', ...args).replace(/\.git$/, '')
+        requireThat([url, 'git@github.com:' + repo].includes(remote), 'origin 与目标仓库不一致')
+      }
+      requireThat(proof.base === c.base && proof.branch === c.branch && proof.tree === c.tree &&
+        (proof.head === c.base || proof.head === c.head), '缺少对应本地记录，请运行 npm run delivery -- verify')
+      return { ...c, title: git('log', '-1', '--format=%s'), proof }
+    },
+    record: proof => writeFileSync(path, JSON.stringify(proof))
+  }
+}
+
+export function remote(c) {
+  const gh = (...args) => command('gh', [...args, '--repo', repo])
+  const api = path => JSON.parse(command('gh', ['api', 'repos/' + repo + '/' + path]))
+  const all = path => JSON.parse(command('gh', ['api', '--paginate', '--slurp', 'repos/' + repo + '/' + path])).flat()
+  const view = number => JSON.parse(gh('pr', 'view', String(number), '--json', fields))
+  return {
+    main: () => api('branches/main').commit.sha,
+    issue: () => gh('issue', 'view', String(c.issue), '--json', 'state', '--jq', '.state'),
+    lookup() {
+      const prs = JSON.parse(gh('pr', 'list', '--state', 'all', '--head', c.branch, '--limit', '2',
+        '--json', 'number,headRepository')).filter(p => p.headRepository?.nameWithOwner === repo)
+      requireThat(prs.length <= 1, '同一分支存在多个 PR，请人工核对')
+      return prs.length ? view(prs[0].number) : null
+    },
+    publish(body) {
+      git('push', 'origin', c.head + ':refs/heads/' + c.branch)
+      command('gh', ['pr', 'create', '--repo', repo, '--draft', '--base', 'main',
+        '--head', c.branch, '--title', c.title, '--body-file', '-'], body)
+    },
+    comment(kind, text) {
+      const marker = '<!-- studio-' + kind + ':' + c.head + ' -->'
+      const login = JSON.parse(command('gh', ['api', 'user'])).login
+      const comments = all('issues/' + c.issue + '/comments')
+      if (comments.some(m => m.user.login === login && m.body.includes(marker))) return
+      command('gh', ['issue', 'comment', String(c.issue), '--repo', repo, '--body-file', '-'], text + '\n\n' + marker)
+    },
+    readyAt: number => all('issues/' + number + '/events').filter(e => e.event === 'ready_for_review').at(-1)?.created_at,
+    run: id => api('actions/runs/' + id),
+    ready: number => gh('pr', 'ready', String(number)),
+    merge: number => gh('pr', 'merge', String(number), '--merge', '--match-head-commit', c.head,
+      '--subject', '合入 #' + number + '：' + c.title),
+    merged(sha) {
+      const parents = api('commits/' + sha).parents
+      return parents.length === 2 && parents[0].sha === c.base && parents[1].sha === c.head &&
+        ['identical', 'ahead'].includes(api('compare/' + sha + '...main').status)
+    },
+    close: () => gh('issue', 'close', String(c.issue))
+  }
+}
+
+function sameCandidate(localState, c) {
+  const current = localState.read()
+  requireThat(current.head === c.head && current.branch === c.branch && current.base === c.base, '本地候选已变化')
+}
+
+export async function deliver(args, state = local(), connect = remote, pause = () => sleep(15000)) {
+  const [action, flag, file] = args
+  if (action === 'verify' && args.length === 1) return state.verify()
+  const publish = action === 'publish'
+  const finish = action === 'finish'
+  requireThat((action === 'check' && args.length === 1) ||
+    (flag === '--approved' && ((publish && args.length === 3) || (finish && args.length === 2))),
+    '用法：npm run delivery -- verify | check | publish --approved <正文文件> | finish --approved')
+  const c = state.read()
+  const hub = connect(c)
+  const open = () => {
+    requireThat(hub.main() === c.base, 'main 已变化，请重新核对、验收')
+    requireThat(hub.issue() === 'OPEN', 'Issue 未开放')
+  }
+  let pr = hub.lookup()
+  if (publish) {
+    open()
+    const body = readFileSync(file, 'utf8').trim()
+    validateBody(body, c.issue)
+    state.record({ ...c.proof, head: c.head })
+    if (!pr) {
+      sameCandidate(state, c)
+      hub.publish(body)
+      pr = hub.lookup()
+    }
+    requireThat(pr?.isDraft && pr.state === 'OPEN' &&
+      pr.body.trim().replaceAll('\r\n', '\n') === body.replaceAll('\r\n', '\n'), '草稿不存在或正文不一致，请核对')
+    matchPR(pr, c)
+    hub.comment('publish', c.title + '，见 #' + pr.number + '（' + c.head + '）。本地 npm run verify 已通过，复验步骤与结果见 PR。')
+    console.log(url + '/pull/' + pr.number)
+    return
+  }
+  requireThat(pr, '未找到当前分支的 PR')
+  const number = pr.number
+  let proof = c.proof
+  const deadline = Date.now() + 45 * 60 * 1000
+  while (true) {
+    requireThat(pr?.number === number, 'PR 已变化')
+    matchPR(pr, c)
+    if (pr.state === 'MERGED') {
+      const sha = pr.mergeCommit?.oid
+      requireThat(sha && hub.merged(sha), '尚未确认目标提交已合入 main')
+      if (finish && hub.issue() === 'OPEN') {
+        requireThat(proof.number === number && proof.commit === c.head && proof.draft && proof.ready,
+          '缺少本次合并前的 CI 记录，请人工检查')
+        const runs = url + '/actions/runs/'
+        hub.comment('merge', '已通过 #' + number + ' 合入 main（' + sha + '）。[草稿 CI](' +
+          runs + proof.draft + ') 和 [可评审 CI](' + runs + proof.ready + ') 均通过。')
+        hub.close()
+      }
+      console.log('已确认合入 main：' + sha)
+      return
+    }
+    requireThat(pr.state === 'OPEN', 'PR 已关闭，未合入')
+    open()
+    try {
+      const runs = checks(pr, pr.isDraft ? undefined : hub.readyAt(number), hub.run)
+      console.log('#' + number + ' ' + c.head + ' → main ' + c.base, runs)
+      if (!finish) return
+      sameCandidate(state, c)
+      // Re-read the PR immediately before a mutation, including its checks.
+      const latest = hub.lookup()
+      requireThat(latest?.number === number && latest.state === 'OPEN' && latest.isDraft === pr.isDraft,
+        'PR 状态已变化')
+      matchPR(latest, c)
+      const signature = p => p.statusCheckRollup.map(c => JSON.stringify(c)).sort().join('\n')
+      requireThat(signature(latest) === signature(pr) &&
+        latest.reviewDecision === pr.reviewDecision && latest.mergeStateStatus === pr.mergeStateStatus &&
+        latest.mergeable === pr.mergeable, '检查或评审状态已变化，请重试')
+      open()
+      if (pr.isDraft) hub.ready(number)
+      else {
+        proof = { ...proof, ...runs, number, commit: c.head }
+        state.record(proof)
+        hub.merge(number)
+        pr = hub.lookup()
+        requireThat(pr?.state === 'MERGED', '等待 GitHub 确认合并，请稍后重新执行 finish')
+        continue
+      }
+    } catch (error) {
+      if (!finish || !(error instanceof Pending)) throw error
+      console.log(error.message)
+    }
+    requireThat(Date.now() < deadline, '等待超时，请稍后重试')
+    await pause()
+    pr = hub.lookup()
+  }
+}
+
+if (import.meta.main) {
+  try { await deliver(process.argv.slice(2)) }
+  catch (error) {
+    console.error(error.code ? '文件或命令不可用：' + error.code : error.message)
+    process.exitCode = 1
+  }
+}

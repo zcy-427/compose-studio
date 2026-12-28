@@ -2,6 +2,8 @@
   "name": "compose-studio",
   "private": true,
   "scripts": {
+    "delivery": "node tools/delivery.mjs",
+    "preverify": "node --test tools/delivery.test.mjs",
     "setup": "npm ci --prefix packages/compose-core --no-audit && npm ci --prefix apps/web --no-audit && npm exec --prefix apps/web --no -- playwright install --only-shell chromium",
     "test:core": "npm test --prefix packages/compose-core",
     "check": "npm run test:core && node --check apps/web/tests/instance.mjs && docker compose -f deploy/compose.yaml config --quiet && npm run build --prefix apps/web",

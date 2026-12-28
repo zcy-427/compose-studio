@@ -8,14 +8,14 @@ import 'monaco-editor/editor/contrib/tokenization/browser/tokenization'
 import 'monaco-editor/editor/contrib/wordOperations/browser/wordOperations'
 import 'monaco-editor/editor/contrib/find/browser/findController'
 import type { Project } from '../workspace/project'
-import type { Location } from '../workspace/analysis'
+import type { Range } from '../workspace/analysis'
 
 Object.assign(self, { MonacoEnvironment: { getWorker: () => new EditorWorker() } })
 
 export type Cursor = { fileId: string; line: number; column: number; offset: number }
 type Props = {
-  file: Project['files'][number]; dark: boolean; jump?: Location; focus: boolean
-  change: (id: string, text: string) => void; select: (cursor: Cursor) => void
+  file: Project['files'][number]; dark: boolean; jump?: Range; focus: boolean
+  change: (id: string, text: string, before: Range, after: Range) => void; select: (cursor: Cursor) => void
 }
 
 // Monaco normalizes line endings and hides the BOM. Apply edits to the original
@@ -79,15 +79,19 @@ export function SourceEditor(props: Props) {
     if (!doc) {
       const model = editor.createModel(text, 'yaml')
       const current: Document = { model, text, lines: lineStarts(text) }
-      model.onDidChangeContent(({ changes }) => {
+      model.onDidChangeContent(({ changes, isFlush }) => {
+        if (isFlush || !changes.length) return
+        let before: Range, after: Range
         const starts = current.lines
         for (const { range, text } of changes) {
           const start = starts[range.startLineNumber - 1] + range.startColumn - 1
           const end = starts[range.endLineNumber - 1] + range.endColumn - 1
+          before = { fileId: id, start, end }
+          after = { fileId: id, start: start + text.length, end: start + text.length }
           current.text = current.text.slice(0, start) + text + current.text.slice(end)
         }
         current.lines = lineStarts(current.text)
-        latest.current.change(id, current.text)
+        latest.current.change(id, current.text, before!, after!)
       })
       docs.current.set(id, current)
       doc = current
@@ -96,7 +100,17 @@ export function SourceEditor(props: Props) {
     view.updateOptions({ ariaLabel: path })
     if (doc.state) view.restoreViewState(doc.state)
     return () => { if (instance.current?.getModel()) doc.state = view.saveViewState() }
-  }, [file.id])
+  }, [file.id, file.path])
+
+  // External transactions (including history jumps) replace the model without
+  // feeding Monaco's flush event back into the project command stream.
+  useLayoutEffect(() => {
+    const doc = docs.current.get(file.id)!
+    if (doc.text === file.text) return
+    doc.text = file.text
+    doc.lines = lineStarts(file.text)
+    doc.model.setValue(file.text)
+  }, [file])
 
   useLayoutEffect(() => {
     if (!jump || jump.fileId !== latest.current.file.id) return
@@ -107,6 +121,9 @@ export function SourceEditor(props: Props) {
     const view = instance.current!
     view.layout()
     view.setSelection(range)
+    // Monaco emits no selection change when the same range is already selected,
+    // e.g. after switching environments that share the active source file.
+    latest.current.select({ fileId: jump.fileId, ...start, offset: jump.start })
     view.revealRangeInCenter(range)
     view.focus()
   }, [jump])

@@ -1,5 +1,12 @@
 export const messages = {
   'zh-CN': {
+    undo: '撤销', redo: '重做', history: '操作历史', initial: '打开项目', typeCode: '编辑代码',
+    moveNode: '移动节点', editProperty: '修改属性', createLayer: '创建覆盖并修改', across: '操作将影响以下环境，是否继续？',
+    properties: '属性', published: '宿主机端口', target: '容器端口', image: '镜像', origin: '来源',
+    destination: '写入位置', chooseTarget: '请选择写入位置', overlayName: '新覆盖文件名', newLayer: '新建覆盖文件',
+    only: '仅当前环境', sharedFile: '共享文件', impact: '生效变化', apply: '应用修改', createApply: '确认创建并应用',
+    unsafe: '无法安全替换，已保留原文。', appendPort: '在覆盖层改端口会新增映射，原端口仍会保留。',
+    invalidPort: '请输入 1 至 65535 的整数。', invalidName: '请输入不含路径的 YAML 文件名。', checking: '正在检查影响…',
     canvas: '画布', split: '分屏', code: '代码', merged: '合并结果', readonly: '只读', editSource: '定位原文',
     showFiles: '展开文件栏', hideFiles: '收起文件栏', service: '服务', volume: '命名卷', network: '网络',
     emptyGraph: '当前环境暂无可显示的节点', drawing: '正在布局…', layoutFailed: '无法生成布局，请检查代码。',
@@ -40,6 +47,13 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    undo: 'Undo', redo: 'Redo', history: 'History', initial: 'Open project', typeCode: 'Edit code',
+    moveNode: 'Move node', editProperty: 'Edit property', createLayer: 'Create override and edit', across: 'This affects the following environments. Continue?',
+    properties: 'Properties', published: 'Host port', target: 'Container port', image: 'Image', origin: 'Source location',
+    destination: 'Write to', chooseTarget: 'Choose a target', overlayName: 'New override filename', newLayer: 'New override',
+    only: 'Current only', sharedFile: 'Shared file', impact: 'Effective changes', apply: 'Apply changes', createApply: 'Confirm and apply',
+    unsafe: 'Cannot safely replace this value. Source retained.', appendPort: 'An override would add a mapping and keep the original port.',
+    invalidPort: 'Enter a whole number from 1 to 65535.', invalidName: 'Enter a YAML filename without a path.', checking: 'Checking impact…',
     canvas: 'Canvas', split: 'Split', code: 'Code', merged: 'Merged', readonly: 'Read only', editSource: 'Go to source',
     showFiles: 'Show files', hideFiles: 'Hide files', service: 'Service', volume: 'Volume', network: 'Network',
     emptyGraph: 'No nodes in this environment', drawing: 'Arranging nodes…', layoutFailed: 'Layout failed. Check the source.',

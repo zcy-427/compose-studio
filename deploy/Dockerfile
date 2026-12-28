@@ -1,8 +1,13 @@
 FROM node:24-bookworm-slim AS web
+WORKDIR /packages/compose-core
+COPY packages/compose-core/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --no-audit
 WORKDIR /apps/web
 COPY apps/web/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit
 COPY apps/web/index.html apps/web/tsconfig.json ./
+COPY packages/compose-core/src /packages/compose-core/src
+COPY docs/examples/ /docs/examples/
 COPY apps/web/src src
 RUN npm run build
 

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Layers, LogOut, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { messages } from './app/strings'
 import { Directories } from './features/workspace/Directories'
+import { Workspace as WorkspaceView } from './features/workspace/Workspace'
 import { PreferencesPanel } from './features/settings/Preferences'
 import { request, loadWorkspace, type Failure, type Session, type Settings, type Preferences, type Workspace } from './storage/api'
 import './app/style.css'
@@ -124,13 +125,10 @@ function App() {
         <label>{t.secret}<input required name="password" type="password" autoComplete="current-password"/></label>
         {invalid && <p className="warning" role="alert">{t.invalid}</p>}
         <button disabled={busy} className="primary">{t.unlock}</button>
-      </form> : workspace && prefs ? <>
-        <h1>{t.workspace}</h1>
-        <div className="layout">
-          <Directories roots={workspace.roots} t={t} refresh={refresh} busy={busy}/>
-          {expanded && <PreferencesPanel t={t} prefs={prefs} change={change} busy={busy} saving={saving}/>}
-        </div>
-      </> : <p role="status">{t.loading}</p>}
+      </form> : !workspace && <p role="status">{t.loading}</p>}
+      {workspace && prefs && <WorkspaceView t={t} paused={!!problem}
+        directories={<Directories roots={workspace.roots} t={t} refresh={refresh} busy={busy}/>}
+        preferences={expanded && <PreferencesPanel t={t} prefs={prefs} change={change} busy={busy} saving={saving}/>}/>}
     </main>
   </>
 }

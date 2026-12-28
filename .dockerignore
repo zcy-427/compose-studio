@@ -8,6 +8,15 @@
 !apps/web/index.html
 !apps/web/tsconfig.json
 !apps/web/src/**
+!packages/
+!packages/compose-core/
+!packages/compose-core/package*.json
+!packages/compose-core/src/**
+!docs/
+!docs/examples/
+!docs/examples/compose.yaml
+!docs/examples/compose.dev.yaml
+!docs/examples/compose.prod.yaml
 !deploy/
 !deploy/launch.sh
 deploy/local/

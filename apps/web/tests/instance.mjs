@@ -9,6 +9,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { narrowExample, temporary } from './temporary.mjs'
 
 const build = process.argv.includes('--build')
 const deploy = fileURLToPath(new URL('../../../deploy/compose.yaml', import.meta.url))
@@ -166,6 +167,13 @@ try {
   }
   console.log('Testing isolated deployments:', project)
   await start('local', false)
+  stage = 'temporary projects'
+  const imports = await local()
+  await show(imports, '尚未授权工作目录')
+  await temporary(imports)
+  await imports.close()
+  console.log('Temporary projects, composition, cancellation and input limits OK')
+  stage = 'local workspace'
   const page = await local()
   await show(page, '尚未授权工作目录')
   await rejected(await page.request.get(api('roots'), {headers:{'X-Forwarded-For':'192.0.2.1'}}))
@@ -183,6 +191,7 @@ try {
   assert.equal((await page.request.patch(api('settings'), {headers:csrf,data:patch})).status(), 409)
   await click(page, 'Dark')
   await page.locator('html[data-theme=dark]').waitFor()
+  await narrowExample(page)
   await click(page, 'Collapse preferences')
   await page.getByRole('button',{name:'Expand preferences'}).waitFor()
   const saved = await json(page, 'settings')
@@ -239,6 +248,8 @@ try {
   await show(locked,'密码错误或会话已失效，请重试。')
   await unlock(password)
   await show(locked, 'Workspace')
+  await click(locked, 'Open example')
+  await show(locked, 'Merged services · web, api')
   const stranger = await local()
   await rejected(await stranger.request.get(api('roots')))
   const old = await browser.newContext({storageState: await locked.context().storageState()})
@@ -247,6 +258,7 @@ try {
   await rejected(await old.request.get(api('settings')))
   await unlock(password)
   await show(locked,'Workspace')
+  assert.equal(await locked.locator('pre').count(), 0)
   assert.equal((await json(locked,'roots')).items[0].id, roots[0].id)
   const token = (await json(locked,'session')).csrfToken
   await sleep(62000)

@@ -141,7 +141,10 @@ const json = async (page, path) => (await page.request.get(api(path))).json()
 const local = async () => {
   const page = await browser.newPage({viewport:{width:1366,height:768}})
   await page.route('**/*', route => new URL(route.request().url()).origin === url ? route.continue() : route.abort())
-  await page.goto(url)
+  const response = await page.goto(url)
+  const policy = response.headers()['content-security-policy'].split(';').map(rule => rule.trim())
+  assert.ok(policy.includes("default-src 'self'"))
+  assert.ok(policy.every(rule => !rule.includes("'unsafe-inline'") || rule.startsWith('style-src ')))
   return page
 }
 const rejected = async response => assert.ok([401,403].includes(response.status()), 'expected access denial')
@@ -258,7 +261,7 @@ try {
   await rejected(await old.request.get(api('settings')))
   await unlock(password)
   await show(locked,'Workspace')
-  assert.equal(await locked.locator('pre').count(), 0)
+  assert.equal(await locked.getByRole('button', {name: 'Resume Multi-environment example'}).count(), 0)
   assert.equal((await json(locked,'roots')).items[0].id, roots[0].id)
   const token = (await json(locked,'session')).csrfToken
   await sleep(62000)

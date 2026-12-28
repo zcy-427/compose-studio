@@ -1,0 +1,215 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { AlertTriangle, CodeXml, Columns2, FileCode2, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
+import type { Copy } from '../../app/strings'
+import { SourceEditor, type Cursor } from '../source/SourceEditor'
+import { Canvas } from '../topology/Canvas'
+import { projectWorker, unassigned, type Environment, type Project } from './project'
+import { atSource, type Analysis, type Diagram, type Item, type Location } from './analysis'
+import './editor.css'
+
+type Props = {
+  project: Project; dark: boolean; t: Copy; dirty: (value: boolean) => void
+  heading: ReactNode; importer: ReactNode
+}
+const modes = { canvas: Workflow, split: Columns2, code: CodeXml }
+type Mode = keyof typeof modes
+const narrow = () => window.matchMedia('(max-width: 760px)').matches
+
+function useAnalysis(files: Project['files'], environment: Environment) {
+  const [state, setState] = useState<{
+    files: Project['files']; environment: Environment; result: Analysis; previous?: Diagram
+  }>()
+  useEffect(() => {
+    let job: Worker | undefined
+    let active = true
+    function accept(result: Analysis) {
+      if (!active) return
+      setState(old => ({ files, environment, result, previous: result.diagram ??
+        (environment === old?.environment ? old.previous : undefined) }))
+    }
+    const timer = window.setTimeout(() => {
+      job = projectWorker()
+      job.onmessage = e => accept(e.data)
+      job.onerror = () => accept({ failed: true })
+      job.postMessage({ files: files.filter(f => environment.fileIds.includes(f.id)), environment })
+    }, 120)
+    return () => { active = false; window.clearTimeout(timer); job?.terminate() }
+  }, [files, environment])
+  if (state?.environment !== environment) return {}
+  return { result: state.files === files ? state.result : undefined, diagram: state.previous }
+}
+
+export default function ProjectView({ project, dark, t, dirty, heading, importer }: Props) {
+  const [files, setFiles] = useState(project.files)
+  const [env, setEnv] = useState(project.environments[0])
+  const [active, setActive] = useState(env.fileIds[0])
+  const [mode, setMode] = useState<Mode>(() => narrow() ? 'canvas' : 'split')
+  const [sidebar, setSidebar] = useState(() => !narrow())
+  const [merged, setMerged] = useState(false)
+  const [cursor, setCursor] = useState<Cursor>()
+  const [jump, setJump] = useState<Location>()
+  const surface = useRef<HTMLDivElement>(null)
+  const [notice, setNotice] = useState(false)
+  const { result, diagram } = useAnalysis(files, env)
+  const current = files.find(f => f.id === active)!
+  const unused = unassigned({ ...project, files })
+  const others = files.filter(f => !env.fileIds.includes(f.id) && !unused.includes(f))
+  const modified = files.filter((f, i) => f.text !== project.files[i].text)
+  const issue = result?.issue
+  const path = files.find(f => f.id === issue?.fileId)?.path
+  const selected = diagram && cursor?.fileId === active ? atSource(diagram, active, cursor.offset)?.id : undefined
+  const stale = !!diagram && !!result && !result.diagram
+
+  useEffect(() => {
+    dirty(!!modified.length)
+    if (!modified.length) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty, modified.length])
+
+  function source(id: string, ref?: Location) {
+    setActive(id)
+    setMerged(false)
+    setNotice(false)
+    if (ref) setJump({ ...ref })
+    if (mode === 'canvas') setMode(narrow() ? 'code' : 'split')
+    if (narrow()) setSidebar(false)
+  }
+
+  function locate(item: Item) {
+    if (!result?.diagram) return
+    const target = item.origins.find(o => o.key.fileId === active) ?? item.origins.at(-1)!
+    source(target.key.fileId, target.key)
+  }
+
+  function goToIssue() {
+    if (!issue?.fileId) return
+    const offset = issue.offset ?? 0
+    source(issue.fileId, { fileId: issue.fileId, start: offset, end: offset,
+      line: issue.line ?? 1, column: issue.column ?? 1 })
+  }
+
+  // On first load there is no safe diagram to navigate. Do not steal the
+  // cursor again on every keystroke while the user is repairing the document.
+  const initial = useRef<Environment | null>(null)
+  useEffect(() => {
+    if (!result || initial.current === env) return
+    initial.current = env
+    if (!result.diagram && issue?.fileId) goToIssue()
+    else if (!result.diagram || !result.diagram.items.length) setMode('code')
+  }, [result, env])
+
+  function toCanvas() {
+    setMode('canvas')
+    if (narrow()) setSidebar(false)
+    requestAnimationFrame(() => {
+      const root = surface.current
+      const node = root?.querySelector<HTMLButtonElement>('.resource[aria-pressed=true]:enabled')
+        ?? root?.querySelector<HTMLButtonElement>('.resource:enabled')
+      if (node) node.focus()
+      else root?.focus()
+    })
+  }
+
+  function list(label: string, rows: Project['files'], ordered = false) {
+    return rows.length > 0 && <div className="file-list" role="group" aria-label={label}>
+      <h3>{label}</h3>
+      {rows.map((file, i) => <button key={file.id} aria-current={!merged && active === file.id}
+        onClick={() => source(file.id)}>
+        {ordered && <span aria-hidden>{i + 1}</span>}<bdi>{file.path}</bdi>
+        {modified.includes(file) && <i title={t.changed} aria-label={t.changed}/>}
+      </button>)}
+    </div>
+  }
+
+  const visibleMerged = merged && !!result?.rows
+  return <div className="editor" tabIndex={-1} ref={surface}
+    onKeyDownCapture={e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        setNotice(true)
+      }
+      if (e.key === 'Escape' && narrow() && sidebar) { setSidebar(false); return }
+      if (e.key === 'F6' || (e.key === 'Escape' && mode !== 'canvas')) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (mode !== 'canvas') toCanvas()
+        else if (result?.diagram && selected) locate(result.diagram.items.find(i => i.id === selected)!)
+        else setMode('code')
+      }
+    }}>
+    <div className="editor-bar">
+      <div className="project-name">{heading}</div>
+      <button className="toggle-files" aria-expanded={sidebar} title={sidebar ? t.hideFiles : t.showFiles}
+        aria-label={sidebar ? t.hideFiles : t.showFiles} onClick={() => setSidebar(!sidebar)}>
+        {sidebar ? <PanelLeftClose size={18}/> : <PanelLeftOpen size={18}/>}
+      </button>
+      <select aria-label={t.environment} value={env.id} onChange={e => {
+        const next = project.environments.find(group => group.id === e.target.value)!
+        setEnv(next)
+        setActive(next.fileIds[0])
+        setMerged(false)
+        setCursor(undefined)
+      }}>
+        {project.environments.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+      </select>
+      <div className="modes">
+        {(Object.keys(modes) as Mode[]).map(key => {
+          const Icon = modes[key]
+          return <button key={key} aria-label={t[key]} aria-pressed={mode === key}
+            title={key === 'canvas' ? t.toCanvas + ' (Esc)' : t[key]} onClick={() => setMode(key)}>
+            <Icon size={16}/><span>{t[key]}</span>
+          </button>
+        })}
+      </div>
+      <div className="editor-import">{importer}</div>
+    </div>
+    <div className="panes" data-mode={mode}>
+      {sidebar && <nav className="file-tree">
+        {list(t.layers, env.fileIds.map(id => files.find(f => f.id === id)!), true)}
+        {list(t.other, others)}
+        {list(t.unassigned, unused)}
+      </nav>}
+      <div className="canvas-pane" aria-label={t.canvas} role="region" inert={mode === 'code'} aria-hidden={mode === 'code'}>
+        {diagram ? <Canvas diagram={diagram} selected={selected} locate={locate} disabled={!result?.diagram}
+          t={t} visible={mode !== 'code'}/> : <p className="canvas-message">{result ? t.failed : t.evaluating}</p>}
+        {stale && <div className="stale"><AlertTriangle size={16}/>{t.stale}</div>}
+      </div>
+      <div className="code-pane" role="region" aria-label={t.code} inert={mode === 'canvas'} aria-hidden={mode === 'canvas'}>
+        <div className="tabs">
+          <button aria-pressed={!visibleMerged} title={current.path} onClick={() => setMerged(false)}>
+            <FileCode2 size={16}/><bdi>{current.path}</bdi>
+            {modified.includes(current) && <i title={t.changed} aria-label={t.changed}/>}
+          </button>
+          <button aria-pressed={visibleMerged} disabled={!result?.rows} onClick={() => setMerged(true)}>{t.merged}</button>
+        </div>
+        <div className="code-body" hidden={visibleMerged}>
+          <SourceEditor file={current} dark={dark} jump={jump} focus={mode === 'code' && !visibleMerged}
+            select={setCursor} change={(id, text) => {
+            setFiles(old => old.map(f => f.id === id ? { ...f, text } : f))
+            setNotice(false)
+          }}/>
+        </div>
+        {visibleMerged && <div className="merged" role="region" aria-label={t.readonly}>
+          <p>{t.readonly} · {t.editSource}</p>
+          {result.rows!.map(({ key, value, depth, origin }, i) =>
+            <button key={i} style={{ paddingLeft: 14 + depth * 16 }}
+              title={t.editSource + ' · ' + files.find(f => f.id === origin.fileId)?.path + ':' + origin.line}
+              onClick={() => source(origin.fileId, origin)}>
+              <span>{key}</span> {value}
+            </button>)}
+        </div>}
+      </div>
+    </div>
+    <div className="editor-status" role="status">
+      {issue ? <button className="warning" title={t.locateProblem} disabled={!path} onClick={goToIssue}>
+        <AlertTriangle size={15}/>{path && <bdi>{path}{issue.line && `:${issue.line}:${issue.column}`}</bdi>}{t[issue.code]}
+      </button> : <span>{!result ? t.evaluating : result.services ?
+        t.services + ' · ' + (result.services.join(', ') || t.noServices) : t.failed}</span>}
+      {stale && mode === 'code' && <span className="warning">{t.stale}</span>}
+      {cursor?.fileId === active && !visibleMerged && <span aria-label={t.location}>{cursor.line}:{cursor.column}</span>}
+      <span>{notice ? t.temporaryEdit : t.temporary}</span>
+    </div>
+  </div>
+}

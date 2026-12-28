@@ -1,4 +1,4 @@
-import type { EvaluationIssue, SourceFile } from '../../../../../packages/compose-core/src/index'
+import type { SourceFile } from '../../../../../packages/compose-core/src/index'
 import base from '../../../../../docs/examples/compose.yaml?raw'
 import dev from '../../../../../docs/examples/compose.dev.yaml?raw'
 import prod from '../../../../../docs/examples/compose.prod.yaml?raw'
@@ -13,7 +13,7 @@ export type ImportError = {
   path?: string
 }
 export type ImportResult = { files: SourceFile[] } | ImportError
-export type Summary = { services?: string[]; issue?: EvaluationIssue; failed?: boolean }
+export const projectWorker = () => new Worker(new URL('../../workers/project.worker.ts', import.meta.url), { type: 'module' })
 
 export function sample(t: Copy): Project {
   return {

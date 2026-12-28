@@ -1,0 +1,69 @@
+import { analyzeTopology, evaluateEnvironment, type EnvironmentInput, type Value }
+  from '../../../../packages/compose-core/src/index'
+import type { Analysis, Diagram, FieldRow, Item } from '../features/workspace/analysis'
+
+const record = (value: Value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+
+export function analyze(input: EnvironmentInput): Analysis {
+  const evaluation = evaluateEnvironment(input)
+  const { value, issues, sources } = evaluation
+  const issue = issues.find(i => i.severity !== 'warning') ?? issues[0]
+  if (!value) return { issue }
+  if (!value.services) return { issue: { code: 'UNSUPPORTED_STRUCTURE', severity: 'unverified' } }
+  const { graph } = analyzeTopology(evaluation)
+  if (!graph) return { issue, failed: true }
+  const diagram: Diagram = { items: [], links: [] }
+  const services = record(value.services)
+  const fields = new Map(sources.map(f => [JSON.stringify(f.pathSegments), f.chain]))
+  const networks = new Set<string>()
+  function node(kind: Item['kind'], name: string) {
+    const path = JSON.stringify([kind + 's', name])
+    const origins = fields.get(path)!.map(o => ({ key: o.keyRef ?? o.ref, end: o.ref.end }))
+    const id = kind + ':' + name
+    const item: Item = { id, kind, name, origins }
+    diagram.items.push(item)
+    return item
+  }
+  for (const { name, enabled } of graph.services) {
+    if (!enabled) continue
+    const item = node('service', name)
+    const { image, ports } = record(services[name])
+    if (typeof image === 'string') item.image = image
+    if (Array.isArray(ports)) item.ports = ports.map(p => {
+      const { published, target, protocol } = record(p)
+      return (published ? published + ':' : '') + String(target) + (protocol === 'tcp' ? '' : '/' + protocol)
+    })
+  }
+  for (const n of graph.networks) if (!n.implicit) {
+    networks.add(n.name)
+    node('network', n.name)
+  }
+  for (const v of graph.volumes) node('volume', v.name)
+  for (const d of graph.dependencies) if (d.state === 'active') {
+    diagram.links.push({ from: 'service:' + d.service, to: 'service:' + d.target, kind: 'dependency' })
+  }
+  for (const m of graph.mounts) if (m.state === 'active') {
+    diagram.links.push({ from: 'service:' + m.service, to: 'volume:' + m.volume, kind: 'mount' })
+  }
+  for (const m of graph.memberships) if (m.state === 'active' && networks.has(m.network)) {
+    diagram.links.push({ from: 'service:' + m.service, to: 'network:' + m.network, kind: 'network' })
+  }
+
+  // Display the effective tree, never serialize it back into a source model.
+  const rows: FieldRow[] = []
+  function walk(data: Value, path: (string | number)[]) {
+    if (!data || typeof data !== 'object') return
+    for (const [key, child] of Object.entries(data)) {
+      const next = [...path, Array.isArray(data) ? Number(key) : key]
+      const origin = fields.get(JSON.stringify(next))!.at(-1)!
+      const branch = child !== null && typeof child === 'object' && Object.keys(child).length > 0
+      rows.push({
+        depth: path.length, key: Array.isArray(data) ? '-' : key + ':',
+        value: branch ? '' : JSON.stringify(child), origin: branch ? origin.keyRef ?? origin.ref : origin.ref
+      })
+      walk(child, next)
+    }
+  }
+  walk(value, [])
+  return { services: Object.keys(services), diagram, rows, issue }
+}

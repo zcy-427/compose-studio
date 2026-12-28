@@ -203,3 +203,64 @@ export function previewEdit(input: PreviewInput, edit: ScalarEdit): EditPreview 
   return { status: 'ready', baseLocalRevision: localRevision, variableGeneration, file: candidate,
     edit: { ref, expectedText, newText }, impacts }
 }
+
+/** Insert a missing image in a private last layer. Never append a port: its
+ * published number participates in the merge key, so that would add a mapping. */
+export function previewImageOverride(input: PreviewInput, edit: ScalarEdit, target: Pick<SourceFile, 'id' | 'path'>) {
+  const { files, environmentId, environments, localRevision = 0 } = input
+  const current = environments.find(e => e.id === environmentId)
+  const layer = files.find(f => f.id === target.id)
+  if (!current || environments.some(e => e !== current && e.fileIds.includes(target.id))) return
+  if (layer ? current.fileIds.at(-1) !== target.id : current.fileIds.includes(target.id)) return
+
+  const { field, value } = edit
+  const path = field.pathSegments
+  const name = path[1]
+  if (typeof name !== 'string' || !samePath(path, ['services', name, 'image']) ||
+      typeof value !== 'string' || !value || /[$\r\n]/.test(value)) return
+  const before = evaluateEnvironment({ ...input, environment: current })
+  const chain = before.sources.find(s => samePath(s.pathSegments, path))?.chain
+  if (!before.value || chain?.length !== 1 || field.chain.length !== 1) return
+  const { ref, bindings, via } = chain[0]
+  const base = files.find(f => f.id === ref.fileId)!
+  if (ref.kind !== 'scalar' || ref.fileId === target.id || via?.length || bindings.length ||
+      !sameRef(ref, field.chain[0].ref) || !samePath(path, ref.pathSegments) ||
+      edit.expectedText.includes('$') || base.text.slice(ref.start, ref.end) !== edit.expectedText ||
+      sharedAnchor(base, ref)) return
+
+  const image = 'image: ' + JSON.stringify(value)
+  const service = JSON.stringify(name)
+  let text = 'services:\n  ' + service + ':\n    ' + image + '\n'
+  if (layer) {
+    // Insert before the first key, preserving all existing bytes and indentation.
+    const { references } = parseSource(layer, localRevision).analysis
+    const parent = references.find(r => samePath(r.pathSegments, ['services', name])) ??
+      references.find(r => samePath(r.pathSegments, ['services'])) ??
+      references.find(r => !r.pathSegments.length)
+    if (parent?.kind !== 'map' || sharedAnchor(layer, parent)) return
+    const raw = layer.text
+    const flow = raw[parent.start] === '{'
+    const offset = parent.start + (flow ? 1 : 0)
+    const indent = ' '.repeat(parent.column - 1)
+    const newline = raw.match(/\r\n?|\n/)?.[0] ?? '\n'
+    let entry = image
+    if (parent.pathSegments.length < 2) entry = service + ': { ' + entry + ' }'
+    if (!parent.pathSegments.length) entry = 'services: { ' + entry + ' }'
+    if (flow) entry += raw.slice(offset, parent.end - 1).trim() ? ', ' : ''
+    else entry += newline + indent
+    text = raw.slice(0, offset) + entry + raw.slice(offset)
+  }
+  const file = { ...(layer ?? target), text }
+  const after = evaluateEnvironment({ ...input,
+    files: layer ? files.map(f => f === layer ? file : f) : [...files, file],
+    environment: layer ? current : { ...current, fileIds: [...current.fileIds, file.id] }
+  })
+  const origin = after.sources.find(s => samePath(s.pathSegments, path))?.chain.at(-1)
+  if (!after.value || origin?.ref.fileId !== file.id || origin.bindings.length || origin.via?.length) return
+  // Compare the entire effective tree, not just the displayed node.
+  const serviceValue = at(before.value, path.slice(0, 2)) as Record<string, Value>
+  if (typeof serviceValue.image !== 'string' || serviceValue.image === value) return
+  serviceValue.image = value
+  if (JSON.stringify(before.value) !== JSON.stringify(after.value)) return
+  return { file, ref: origin.ref }
+}

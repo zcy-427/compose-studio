@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { analyzePorts, evaluateEnvironment, previewEdit } from '@compose-studio/compose-core'
+import { analyzePorts, evaluateEnvironment, previewEdit, previewImageOverride } from '@compose-studio/compose-core'
 
 const read = name => readFileSync(new URL('../../../docs/examples/' + name, import.meta.url), 'utf8')
 const published = ['services', 'api', 'ports', 0, 'published']
@@ -186,5 +186,40 @@ test('选择明确的覆盖来源可替换直接标量，不可借此覆盖变�
   for (const value of [0, 65536, '8081:81', '8081 #', '$PORT']) {
     const plain = project()
     refuse(plain, request(plain, published, value), 'edit-code', 'unsupported-value')
+  }
+})
+
+test('共享镜像写入专属末层，原稿、注释、端口和生产不变', () => {
+  for (const text of [layer, 'services: {}', 'services: {api: {restart: always}}',
+    '# 注释\r\nservices:\r\n    other: {image: test}\r\n', 'volumes: {cache: {}}']) {
+    const input = project(text)
+    const original = structuredClone(input)
+    const edit = request(input, image, 'demo:dev')
+    const candidate = previewImageOverride(input, edit, input.files[1])
+    const { file, ref } = candidate
+    assert.equal(file.text.slice(ref.start, ref.end), '"demo:dev"')
+    assert.equal(evaluate(input, 'dev', file).value.services.api.image, 'demo:dev')
+    assert.deepEqual(evaluate(input, 'prod', file), evaluate(input, 'prod'))
+    if (text === layer) assert.equal(file.text, layer.replace('    ports:', '    image: "demo:dev"\n    ports:'))
+    if (text.startsWith('#')) assert.ok(file.text.endsWith('    other: {image: test}\r\n'))
+    assert.deepEqual(input, original)
+  }
+})
+
+test('新覆盖只生成候选；拒绝共享目标、旧文本、变量、别名和端口追加', () => {
+  const input = project()
+  const target = { id: 'new', path: 'new.yml' }
+  const edit = request(input, image, 'demo:dev')
+  const result = previewImageOverride(input, edit, target)
+  assert.equal(result.file.text, 'services:\n  "api":\n    image: "demo:dev"\n')
+  assert.equal(input.files.length, 3)
+  assert.deepEqual(input.environments[0].fileIds, ['base', 'dev'])
+  assert.equal(previewImageOverride(input, edit, input.files[2]), undefined)
+  assert.equal(previewImageOverride(input, { ...edit, expectedText: 'old' }, target), undefined)
+  assert.equal(previewImageOverride(input, request(input), target), undefined)
+  for (const source of ['services: {api: {image: "$$TAG"}}',
+    'x: &a {image: demo}\nservices: {api: *a}', 'services: {api: {image: "${TAG:-demo}"}}']) {
+    const p = project(layer, source)
+    assert.equal(previewImageOverride(p, request(p, image, 'new'), target), undefined)
   }
 })

@@ -1,6 +1,6 @@
 import { analyzeTopology, evaluateEnvironment, type EnvironmentInput, type Value }
   from '../../../../packages/compose-core/src/index'
-import type { Analysis, Diagram, FieldRow, Item } from '../features/workspace/analysis'
+import type { Analysis, Diagram, FieldRow, Item, Property } from '../features/workspace/analysis'
 
 const record = (value: Value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 
@@ -28,11 +28,22 @@ export function analyze(input: EnvironmentInput): Analysis {
     if (!enabled) continue
     const item = node('service', name)
     const { image, ports } = record(services[name])
-    if (typeof image === 'string') item.image = image
-    if (Array.isArray(ports)) item.ports = ports.map(p => {
+    const properties: Property[] = []
+    item.properties = properties
+    function add(pathSegments: (string | number)[], value: string, container?: string) {
+      const chain = fields.get(JSON.stringify(pathSegments))
+      if (chain) properties.push({ field: { pathSegments, chain }, value, container })
+    }
+    if (Array.isArray(ports)) item.ports = ports.map((p, i) => {
       const { published, target, protocol } = record(p)
+      if (published != null) add(['services', name, 'ports', i, 'published'], String(published),
+        String(target) + '/' + String(protocol ?? 'tcp'))
       return (published ? published + ':' : '') + String(target) + (protocol === 'tcp' ? '' : '/' + protocol)
     })
+    if (typeof image === 'string') {
+      item.image = image
+      add(['services', name, 'image'], image)
+    }
   }
   for (const n of graph.networks) if (!n.implicit) {
     networks.add(n.name)

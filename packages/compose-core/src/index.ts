@@ -5,7 +5,7 @@ export { analyzeTopology } from './topology.ts'
 export type { Dependency, Topology, TopologyAnalysis, TopologyIssue } from './topology.ts'
 export { analyzePorts } from './ports.ts'
 export type { PortAnalysis, PortConflict, UnverifiedPort } from './ports.ts'
-export { previewEdit } from './preview.ts'
+export { previewEdit, previewImageOverride } from './preview.ts'
 export type { EditPreview, EnvironmentImpact, PreviewInput, ScalarEdit } from './preview.ts'
 export { createDiagnostics, runDiagnosticJob } from './diagnostics.ts'
 export type {

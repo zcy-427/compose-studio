@@ -1,6 +1,7 @@
-import { analyzeSource, sourceLimits, type EnvironmentInput, type SourceFile }
+import { analyzeSource, sourceLimits, previewEdit, previewImageOverride, type EnvironmentInput, type SourceFile }
   from '../../../../packages/compose-core/src/index'
-import type { ImportResult } from '../features/workspace/project'
+import type { Candidate } from '../features/workspace/analysis'
+import type { ImportResult, PreviewRequest } from '../features/workspace/project'
 import { analyze } from './analyze'
 
 async function read(selected: File[]): Promise<ImportResult> {
@@ -38,11 +39,25 @@ async function read(selected: File[]): Promise<ImportResult> {
   return { files }
 }
 
-self.onmessage = async ({ data }: MessageEvent<{ selected: File[] } | EnvironmentInput>) => {
+function preview({ project, environmentId, edit, overlay }: PreviewRequest): Candidate | null {
+  const input = { ...project, environmentId }
+  if (overlay) {
+    const result = previewImageOverride(input, edit, overlay)
+    if (!result) return null
+    return { file: result.file, range: result.ref, affected: [environmentId] }
+  }
+  const result = previewEdit(input, edit)
+  if (result.status !== 'ready') return null
+  const { file, edit: { ref, newText }, impacts } = result
+  const affected = impacts.filter(i => i.changedPaths.length).map(i => i.environmentId)
+  return { file, range: { ...ref, end: ref.start + newText.length }, affected }
+}
+
+self.onmessage = async ({ data }: MessageEvent<{ selected: File[] } | EnvironmentInput | PreviewRequest>) => {
   try {
-    self.postMessage('selected' in data ? await read(data.selected) : analyze(data))
+    self.postMessage('selected' in data ? await read(data.selected) : 'edit' in data ? preview(data) : analyze(data))
   } catch {
-    self.postMessage('selected' in data ? { reason: 'readFailed' } : { failed: true })
+    self.postMessage('selected' in data ? { reason: 'readFailed' } : 'edit' in data ? null : { failed: true })
   }
   self.close()
 }

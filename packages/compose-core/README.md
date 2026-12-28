@@ -149,6 +149,8 @@ if (field) {
 - `choose-source`：多来源时从 `sources` 选定 `source`，同时更新预期文本。默认只改当前环境；只有用户选择修改共享文件后才传 `scope: 'shared'`。
 - `edit-code`：只支持可直接替换的单行标量和长短写法的数字发布端口。共享别名、变量表达式、无法核实的环境或超出预期的变化须转代码编辑。即使已选来源，若会追加或合并端口映射也会拒绝。见[预览测试](tests/preview.test.mjs)。
 
+若共享镜像需要单独覆盖，调用 `previewImageOverride(project, edit, { id, path })`。只接受单一直接来源的 `services.<服务>.image`。目标须为当前环境的独占末层，或由调用方确认名称并分配新 ID 的新文件。成功返回候选 `file` 及新值的 `ref`，调用方负责原子地加入新文件与环境关联。无法验证仅镜像变化时返回 `undefined`，保留原稿。不能用此方法追加端口来模拟替换。
+
 ## 单文件 YAML 分析
 
 ```ts

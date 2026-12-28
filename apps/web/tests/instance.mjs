@@ -202,13 +202,23 @@ try {
   checkLogs(password, session.csrfToken)
   console.log('Local workspace, CSRF, settings revision and preferences OK')
 
-  stage = 'database and service recovery'
+  stage = 'database recovery'
   compose('stop','db')
   await click(page, 'Refresh')
   await show(page, 'Database unavailable')
   compose('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '60', 'db')
+  // pg_isready does not check the application's connection pool.
+  for (let i = 0; i < 20; i++) {
+    const response = await page.request.get(api('settings'))
+    if (response.status() !== 503 || i === 19) {
+      assert.equal(response.status(), 200, 'settings unavailable after database restart')
+      break
+    }
+    await sleep(500)
+  }
   await click(page, 'Reconnect')
   await show(page, 'Workspace')
+  stage = 'service recovery'
   compose('stop','studio')
   await click(page, 'Expand preferences')
   await show(page, 'Instance unreachable')
@@ -218,6 +228,13 @@ try {
   await click(page,'Reconnect')
   await show(page, 'Workspace')
   assert.deepEqual(await json(page,'settings'), saved)
+  stage = 'editor history after reconnect'
+  await click(page, 'Resume Multi-environment example')
+  const service = page.getByRole('button', { name: 'Service api', exact: true })
+  await service.getByText('nginx:alpine-mobile').waitFor()
+  page.once('dialog', dialog => dialog.accept())
+  await click(page, 'Undo')
+  await service.getByText('nginx:alpine', { exact: true }).waitFor()
   await page.close()
   compose('down')
   deployed = false

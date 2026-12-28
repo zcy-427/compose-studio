@@ -4,7 +4,8 @@ self.onmessage = async ({ data }: MessageEvent<ElkNode>) => {
   try {
     const result = await new ELK().layout({
       ...data, layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': 'DOWN',
-        'elk.layered.spacing.nodeNodeBetweenLayers': '58', 'elk.spacing.nodeNode': '38' }
+        'elk.layered.spacing.nodeNodeBetweenLayers': '66', 'elk.spacing.nodeNode': '38',
+        'elk.spacing.componentComponent': '66' }
     })
     self.postMessage(result.children?.map(({ x, y }) => ({ x, y })))
   } catch {

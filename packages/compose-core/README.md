@@ -59,6 +59,24 @@ const on = analyzeTopology(result, ['dev']) // web → api
 
 求值失败时 `graph` 为 `null`。拓扑有错时保留节点和边，按 `issues` 中的 `ref` 与 `related` 定位主位置和关联位置。长写法指向引用键名（来源中的 `keyRef`）。`DEPENDENCY_CYCLE` 给出首尾相同的 `cycle` 路径；可确定双方没有共同网络时，`NO_SHARED_NETWORK` 只提示风险，不断言运行时一定无法通信。见[拓扑测试](tests/topology.test.mjs)。
 
+## 预览关系变更
+
+`inspectMounts(evaluation)` 保留命名卷、绑定、匿名卷和 tmpfs 的来源区间与权限。相同服务的重复容器目标标记为 `duplicate`。绑定源只代表路径文字，未检查宿主机。
+
+```ts
+import { previewRelation } from '@compose-studio/compose-core'
+
+const candidate = previewRelation(project, {
+  action: 'add', kind: 'dependency', service: 'web', name: 'api',
+  condition: 'service_started', required: true, restart: false,
+  file: { id: 'dev', path: 'compose.dev.yaml' }
+})
+```
+
+`kind` 为 `dependency`、`network` 或 `mount`。网络和命名卷用 `declare` 独立声明，服务关系使用 `add`、`update` 或 `remove`。挂载按 `path` 指定容器目标，修改和解除时用 `previous` 标识原目标。共享文件须显式传 `shared: true`。新建关系按全部 profiles 检查环，已有环不会被自动改写。
+
+引擎从选定原文件读取关系集合，不用合并结果重写文件。逐环境核对预期变化后返回 `{ file, range, affected }`。遇到不安全的别名、变量、关系内注释或无法解除的继承关系时返回 `undefined`，调用方保留原文。见[关系测试](tests/relations.test.mjs)。
+
 ## 定位宿主端口冲突
 
 把同一环境的求值结果和所选 profiles 传给 `analyzePorts`。端口**合并**要区分容器端口，**冲突检查**只比较不同启用服务的宿主地址、发布端口和协议。

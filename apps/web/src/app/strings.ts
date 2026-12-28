@@ -1,5 +1,13 @@
 export const messages = {
   'zh-CN': {
+    relations: '关系', overview: '编排', networkView: '网络拓扑', mountView: '全部挂载', newNetwork: '新建网络',
+    newVolume: '新建卷', dependency: '启动依赖', mount: '挂载', connect: '添加关系', disconnect: '解除关系',
+    linkTarget: '依赖服务', join: '加入网络', resourceName: '资源名称', declare: '创建资源', editRelation: '编辑关系',
+    condition: '启动条件', requiredLink: '必需依赖', restartLink: '依赖更新后重启', mountType: '挂载类型',
+    bind: '绑定（目录或文件）', anonymous: '匿名卷', tmpfs: 'tmpfs', containerPath: '容器目标', bindSource: '宿主路径',
+    selfLink: '不能依赖自身。', duplicateLink: '关系已存在。', cycleLink: '不能新增循环依赖。', resourceExists: '资源已存在。',
+    duplicateTarget: '容器目标已被占用。', noShared: '没有共享网络', cycle: '已有循环依赖', noLinks: '暂无关系',
+    keepData: '只解除关系，保留服务、资源和数据。', implicit: '隐式', readOnlyMount: '只读挂载', members: '成员',
     addService: '添加服务', serviceName: '服务名', rename: '服务名', addPort: '新增端口', context: '构建上下文',
     dockerfile: 'Dockerfile', restart: '重启策略', healthcheck: '健康检查', cpus: 'CPU 核数', mem_limit: '内存限制',
     profiles: 'Profiles', interval: '检查间隔', timeout: '检查超时', retries: '重试次数', moreFields: '更多属性',
@@ -53,6 +61,14 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    relations: 'Relations', overview: 'Overview', networkView: 'Networks', mountView: 'All mounts', newNetwork: 'New network',
+    newVolume: 'New volume', dependency: 'Dependency', mount: 'Mount', connect: 'Add relation', disconnect: 'Disconnect',
+    linkTarget: 'Depends on', join: 'Join network', resourceName: 'Resource name', declare: 'Create resource', editRelation: 'Edit relation',
+    condition: 'Start condition', requiredLink: 'Required', restartLink: 'Restart on dependency update', mountType: 'Mount type',
+    bind: 'Bind (directory or file)', anonymous: 'Anonymous volume', tmpfs: 'tmpfs', containerPath: 'Container target', bindSource: 'Host path',
+    selfLink: 'A service cannot depend on itself.', duplicateLink: 'Relation already exists.', cycleLink: 'This would create a cycle.', resourceExists: 'Resource already exists.',
+    duplicateTarget: 'Container target already in use.', noShared: 'No shared network', cycle: 'Existing cycle', noLinks: 'No relations',
+    keepData: 'Only the relation will be removed. Services, resources and data stay intact.', implicit: 'Implicit', readOnlyMount: 'Read-only mount', members: 'Members',
     addService: 'Add service', serviceName: 'Service name', rename: 'Service name', addPort: 'Add port', context: 'Build context',
     dockerfile: 'Dockerfile', restart: 'Restart policy', healthcheck: 'Health check', cpus: 'CPUs', mem_limit: 'Memory limit',
     profiles: 'Profiles', interval: 'Check interval', timeout: 'Check timeout', retries: 'Retries', moreFields: 'More properties',

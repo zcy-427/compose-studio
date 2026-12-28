@@ -6,7 +6,8 @@ import type { XYPosition } from '@xyflow/react'
 import { AddService, privateTarget } from './ServiceForm'
 import { Canvas, serviceDrag } from '../topology/Canvas'
 import { projectWorker, unassigned, type Environment, type Project } from './project'
-import { atSource, type Analysis, type Diagram, type Item, type Range } from './analysis'
+import { atSource, type Analysis, type Diagram, type Item, type Range, type Connection, type View } from './analysis'
+import { Relations } from './Relations'
 import { Properties } from './Properties'
 import { start, snapshot, applyProperty, moveNode, typeCode } from './history'
 import './editor.css'
@@ -54,7 +55,9 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const [active, setActive] = useState(env.fileIds[0])
   const [mode, setMode] = useState<Mode>(() => narrow() ? 'canvas' : 'split')
   const [sidebar, setSidebar] = useState(() => !narrow())
-  const [tab, setTab] = useState<'source' | 'properties' | 'merged'>('source')
+  const [tab, setTab] = useState<'source' | 'properties' | 'merged' | 'relations'>('source')
+  const [view, setView] = useState<View>('overview')
+  const [relation, setRelation] = useState<Connection>()
   const [cursor, setCursor] = useState<Cursor>()
   const [jump, setJump] = useState<Range>()
   const surface = useRef<HTMLDivElement>(null)
@@ -94,6 +97,14 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     setTab('source')
     setNotice(false)
     if (ref) setJump({ ...ref })
+    if (mode === 'canvas') setMode(narrow() ? 'code' : 'split')
+    if (narrow()) setSidebar(false)
+  }
+
+  function showRelations(change?: Connection) {
+    if (!result?.diagram) return
+    setRelation(change)
+    setTab('relations')
     if (mode === 'canvas') setMode(narrow() ? 'code' : 'split')
     if (narrow()) setSidebar(false)
   }
@@ -160,6 +171,8 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     if (step.kind === 'moveNode') setMode('split')
   }
 
+  const relations = tab === 'relations' && result?.diagram
+  const cycle = result?.diagram?.warnings.find(w => w.code === 'DEPENDENCY_CYCLE')
   const visibleMerged = tab === 'merged' && !!result?.rows
   const properties = tab === 'properties' && service
   return <div className="editor" tabIndex={-1} ref={surface}
@@ -194,6 +207,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       </button>
       <select aria-label={t.environment} value={env.id} onChange={e => {
         const next = environments.find(group => group.id === e.target.value)!
+        setView('overview')
         setEnvId(next.id)
         setActive(next.fileIds[0])
         setTab('source')
@@ -230,6 +244,8 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       </nav>}
       <div className="canvas-pane" aria-label={t.canvas} role="region" inert={mode === 'code'} aria-hidden={mode === 'code'}>
         {diagram ? <Canvas add={position => setAdding({ position })} diagram={diagram} selected={selected} locate={locate} disabled={!result?.diagram}
+          view={relations ? view : 'overview'} connect={showRelations} edge={link =>
+            link.edit ? showRelations(link.edit) : source(link.ref.fileId, link.ref)}
           positions={layouts[env.id]} move={(item, position) => {
             setHistory(h => moveNode(h, env.id, item, position))
             surface.current?.focus()
@@ -239,21 +255,30 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       </div>
       <div className="code-pane" role="region" aria-label={t.code} inert={mode === 'canvas'} aria-hidden={mode === 'canvas'}>
         <div className="tabs">
-          <button aria-pressed={!visibleMerged && !properties} title={current.path} onClick={() => setTab('source')}>
+          <button aria-pressed={!visibleMerged && !properties && !relations} title={current.path} onClick={() => setTab('source')}>
             <FileCode2 size={16}/><bdi>{current.path}</bdi>
             {modified.includes(current) && <i title={t.changed} aria-label={t.changed}/>}
           </button>
           <button aria-pressed={!!properties} disabled={!service} onClick={() => setTab('properties')}>{t.properties}</button>
+          <button aria-pressed={!!relations} disabled={!result?.diagram} onClick={() => showRelations()}>{t.relations}</button>
           <button aria-pressed={visibleMerged} disabled={!result?.rows} onClick={() => setTab('merged')}>{t.merged}</button>
         </div>
-        <div className="code-body" hidden={visibleMerged || !!properties}>
-          <SourceEditor file={current} dark={dark} jump={jump} focus={mode === 'code' && !visibleMerged && !properties}
+        <div className="code-body" hidden={visibleMerged || !!properties || !!relations}>
+          <SourceEditor file={current} dark={dark} jump={jump} focus={mode === 'code' && !visibleMerged && !properties && !relations}
             select={setCursor} change={(id, text, before, after) => {
               const time = performance.now()
               setHistory(h => typeCode(h, env.id, id, text, before, after, time))
               setNotice(false)
             }}/>
         </div>
+        {relations && <Relations diagram={relations} t={t} project={draft} env={env} selected={selected}
+          view={view} switchView={setView} initial={relation} edit={setRelation}
+          locate={ref => source(ref.fileId, ref)} apply={candidate => {
+            const offset = active === cursor?.fileId ? cursor.offset : 0
+            const before = relation?.ref ?? { fileId: active, start: offset, end: offset }
+            setHistory(h => applyProperty(h, env.id, before, candidate, undefined, true))
+            source(candidate.file.id, candidate.range)
+          }}/>}
         {properties && <Properties names={result?.services ?? []} key={properties.id} item={properties} project={draft} env={env} t={t}
           locate={ref => source(ref.fileId, ref)} apply={(before, candidate, rename) => {
             setHistory(h => applyProperty(h, env.id, before, candidate, rename ? { previous: properties.name, name: rename } : undefined))
@@ -291,8 +316,11 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         <AlertTriangle size={15}/>{path && <bdi>{path}{issue.line && `:${issue.line}:${issue.column}`}</bdi>}{t[issue.code]}
       </button> : <span>{!result ? t.evaluating : result.services ?
         t.services + ' · ' + (result.services.join(', ') || t.noServices) : t.failed}</span>}
+      {cycle && <button className="warning" onClick={() => { setView('overview'); showRelations() }}>
+        <AlertTriangle size={15}/>{t.cycle}
+      </button>}
       {stale && mode === 'code' && <span className="warning">{t.stale}</span>}
-      {cursor?.fileId === active && !visibleMerged && !properties && <span aria-label={t.location}>{cursor.line}:{cursor.column}</span>}
+      {cursor?.fileId === active && !visibleMerged && !properties && !relations && <span aria-label={t.location}>{cursor.line}:{cursor.column}</span>}
       <span>{notice ? t.temporaryEdit : t.temporary}</span>
     </div>
   </div>

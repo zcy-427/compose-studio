@@ -114,6 +114,26 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
 .service-dialog input, .service-dialog select { display: block; margin-top: 6px; width: 100%; border-color: var(--line) }
 .service-actions { display: flex; align-items: center; gap: 10px }
 .service-dialog .service-actions { justify-content: flex-end }
+.diagram .react-flow__handle { width: 14px; height: 14px; background: var(--accent); border: 2px solid var(--bg); opacity: 0; z-index: 2 }
+.diagram .react-flow__node:hover .react-flow__handle,
+.diagram .react-flow__node.selected .react-flow__handle,
+.diagram .react-flow:has(.connectingfrom, .clickconnecting) .react-flow__handle.target.connectionindicator { opacity: 1 }
+.diagram .react-flow__edge { cursor: pointer }
+.diagram .react-flow__edge:hover .react-flow__edge-path { stroke-width: 3 !important }
+.diagram .react-flow__handle.route { visibility: hidden }
+.relations select:disabled { color: var(--secondary); opacity: 1; background: var(--soft) }
+.relations h3, .resource-tools, .members, .members div, .relations .check { display: flex; align-items: center; gap: 8px }
+.resource-tools, .members div, .relations .service-actions { flex-wrap: wrap }
+.resource-tools button { color: var(--accent); padding-left: 4px }
+.relations h3 { font-size: 15px; justify-content: space-between; margin-top: 16px }
+.relations h3 button { color: var(--accent) }
+.relations .check input { width: auto; margin: 0; accent-color: var(--accent) }
+.relations p, .relations .risk { margin-top: 10px }
+.relation-row, .members { width: 100%; text-align: left; justify-content: space-between; padding: 8px 4px }
+.relations .risk { padding: 4px; text-align: left }
+.relation-row small { font: 13px/1.5 Consolas, monospace; color: var(--secondary) }
+.members div { justify-content: flex-end }
+.members button { color: var(--accent); padding: 4px 8px }
 @media (max-width: 1000px) {
   .file-tree { position: absolute; inset: 0 auto 0 0; z-index: 5; background: var(--bg); box-shadow: 3px 0 14px #0001 }
   .editor-bar { gap: 5px; padding: 8px }

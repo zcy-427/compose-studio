@@ -5,7 +5,7 @@ import type { Project } from './project'
 export type Layout = Record<string, XYPosition>
 type Snapshot = { project: Project; layouts: Record<string, Layout> }
 type Step = {
-  kind: 'createService' | 'typeCode' | 'moveNode' | 'editProperty' | 'createLayer'
+  kind: 'editRelation' | 'createService' | 'typeCode' | 'moveNode' | 'editProperty' | 'createLayer'
   name: string; env: string; affected: string[]
   before: Range; after: Range; state: Snapshot; time?: number
 }
@@ -47,7 +47,7 @@ export function typeCode(history: Timeline, env: string, id: string, text: strin
 
 type NodeChange = { name: string; position?: XYPosition; previous?: string }
 
-export function applyProperty(history: Timeline, env: string, before: Range, edit: Candidate, node?: NodeChange) {
+export function applyProperty(history: Timeline, env: string, before: Range, edit: Candidate, node?: NodeChange, relation = false) {
   const state = snapshot(history)
   const { project } = state
   const { file, affected, range: after } = edit
@@ -67,7 +67,7 @@ export function applyProperty(history: Timeline, env: string, before: Range, edi
     }
   }
   const add = node && !node.previous
-  return append(history, { kind: add ? 'createService' : create ? 'createLayer' : 'editProperty',
+  return append(history, { kind: relation ? 'editRelation' : add ? 'createService' : create ? 'createLayer' : 'editProperty',
     name: add ? node.name + ' · ' + file.path : file.path, env, before, after, affected,
     state: { layouts, project: { ...project, files, environments } } })
 }

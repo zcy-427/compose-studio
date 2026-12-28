@@ -1,4 +1,4 @@
-import type { EvaluationIssue, SourceRef, FieldSource, SourceFile, ServiceField } from '../../../../../packages/compose-core/src/index'
+import type { EvaluationIssue, SourceRef, FieldSource, SourceFile, ServiceField, Topology, TopologyIssue, Mount, RelationEdit } from '../../../../../packages/compose-core/src/index'
 
 export type Location = Pick<SourceRef, 'fileId' | 'line' | 'column' | 'start' | 'end'>
 export type Range = Pick<Location, 'fileId' | 'start' | 'end'>
@@ -16,9 +16,18 @@ export type Item = {
   // Keep all layers, including a base definition shadowed by an overlay.
   origins: { key: Location; end: number }[]
 }
+export type View = 'overview' | 'networkView' | 'mountView'
+export type Connection = Omit<RelationEdit, 'file' | 'shared'> & { ref?: Location; quick?: boolean }
+export type Link = {
+  from: string; to: string; kind: RelationEdit['kind']; ref: Location; label: string
+  edit?: Connection
+}
 export type Diagram = {
+  graph: Topology
+  mounts: Mount[]
+  warnings: TopologyIssue[]
   items: Item[]
-  links: { from: string; to: string; kind: 'dependency' | 'network' | 'mount' }[]
+  links: Link[]
 }
 export type FieldRow = { depth: number; key: string; value: string; origin: Location }
 export type Analysis = {

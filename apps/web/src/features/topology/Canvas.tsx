@@ -4,11 +4,12 @@ import { Background, Handle, MarkerType, Position, ReactFlow, type Node, type No
 import { Box, Database, Maximize, Minus, Network, Plus } from 'lucide-react'
 import type { Copy } from '../../app/strings'
 import type { Layout } from '../workspace/history'
-import type { Diagram, Item } from '../workspace/analysis'
+import type { Diagram, Item, Link, Connection, View } from '../workspace/analysis'
 import '@xyflow/react/dist/style.css'
 
 export const serviceDrag = 'application/x-compose-studio-service'
 type Props = {
+  view: View; connect: (change: Connection) => void; edge: (link: Link) => void
   add: (position: XYPosition) => void
   diagram: Diagram; t: Copy; selected?: string; disabled: boolean
   positions?: Layout; move: (item: Item, position: XYPosition) => void
@@ -19,7 +20,8 @@ const icons = { service: Box, network: Network, volume: Database }
 function Resource({ data: { item, t, locate, disabled }, selected }: NodeProps<Card>) {
   const Icon = icons[item.kind]
   return <>
-    <Handle type="target" position={Position.Top}/>
+    <Handle type="target" position={Position.Top} isConnectableStart={false}
+      aria-label={t.linkTarget + ' ' + item.name}/>
     <button className={item.inactive ? 'resource inactive' : 'resource'} disabled={disabled} aria-pressed={selected}
       aria-label={t[item.kind] + ' ' + item.name} onClick={() => locate(item)}>
       <Icon size={20}/>
@@ -29,7 +31,11 @@ function Resource({ data: { item, t, locate, disabled }, selected }: NodeProps<C
         {!!item.ports?.length && <small>{item.ports.join(', ')}</small>}
       </span>
     </button>
-    <Handle type="source" position={Position.Bottom}/>
+    {item.kind === 'service' && <Handle type="source" position={Position.Bottom} isConnectableEnd={false}
+      aria-label={t.connect + ' ' + item.name}/>}
+    {item.kind === 'service' ?
+      <Handle id="out" type="source" position={Position.Right} isConnectable={false} className="route"/> :
+      <Handle id="in" type="target" position={Position.Left} isConnectable={false} className="route"/>}
   </>
 }
 const types = { resource: Resource }
@@ -52,9 +58,23 @@ function extend(items: Item[], previous: Layout, positions?: Layout) {
       }
     }
   }
-  let slot = 0
-  for (const { id } of items) {
+  // Place new resources in a column beside the services, not above them.
+  let right = 12
+  for (const { id, kind } of items) if (kind === 'service' && layout[id]) right = Math.max(right, layout[id].x)
+  const resources = new Set<number>()
+  for (const p of Object.values(layout)) {
+    if (Math.abs(p.x - right - 340) >= 230) continue
+    const row = Math.floor((p.y - 26) / 162)
+    for (const y of [row, row + 1]) if (Math.abs(p.y - 26 - y * 162) < 112) resources.add(y)
+  }
+  let slot = 0, row = 0
+  for (const { id, kind } of items) {
     if (layout[id]) continue
+    if (kind !== 'service') {
+      while (resources.has(row)) row++
+      layout[id] = { x: right + 340, y: 26 + row++ * 162 }
+      continue
+    }
     while (blocked.has(slot)) slot++
     layout[id] = { x: 18 + slot % 3 * 246, y: 18 + Math.floor(slot / 3) * 136 }
     slot++
@@ -62,7 +82,7 @@ function extend(items: Item[], previous: Layout, positions?: Layout) {
   return layout
 }
 
-export function Canvas({ add, diagram, t, selected, locate, disabled, visible, positions, move }: Props) {
+export function Canvas({ view, connect, edge, add, diagram, t, selected, locate, disabled, visible, positions, move }: Props) {
   const [flow, setFlow] = useState<ReactFlowInstance<Card>>()
   const [drag, setDrag] = useState<{ id: string; position: XYPosition }>()
   const [zoom, setZoom] = useState(100)
@@ -111,14 +131,27 @@ export function Canvas({ add, diagram, t, selected, locate, disabled, visible, p
 
   const nodes: Card[] = diagram.items.map(item => ({
     id: item.id, position: drag?.id === item.id ? drag.position : positions?.[item.id] ?? anchors[item.id],
+    hidden: (view === 'networkView' && item.kind === 'volume') || (view === 'mountView' && item.kind === 'network'),
     type: 'resource', selected: selected === item.id,
     width: 214, height: item.kind === 'service' ? 96 : 68, data: { item, t, disabled, locate }
   }))
-  const edges = diagram.links.map((link, i) => ({
-    id: 'e' + i, source: link.from, target: link.to,
-    style: { stroke: 'var(--secondary)', strokeWidth: 1.5, strokeDasharray: link.kind === 'dependency' ? undefined : '5 4' },
-    markerEnd: link.kind === 'dependency' ? { type: MarkerType.ArrowClosed, color: 'var(--secondary)' } : undefined
-  }))
+  const coordinates = new Map(nodes.map(n => [n.id, n.position]))
+  const edges = diagram.links.map((link, i) => {
+    const risk = link.kind === 'dependency' && diagram.warnings.some(w =>
+      w.code === 'NO_SHARED_NETWORK' && w.service === link.from.slice(8) && w.target === link.to.slice(8))
+    const color = risk ? 'var(--warn)' : link.kind === 'network' ? 'var(--accent)' : 'var(--secondary)'
+    const lateral = link.kind !== 'dependency' && coordinates.get(link.to)!.x - coordinates.get(link.from)!.x > 240
+    return {
+      id: 'e' + i, source: link.from, target: link.to, ariaLabel: link.from + ' → ' + link.to,
+      sourceHandle: lateral ? 'out' : undefined, targetHandle: lateral ? 'in' : undefined,
+      hidden: view === 'mountView' ? link.kind !== 'mount' : view === 'networkView' && link.kind !== 'network' && !risk,
+      label: risk ? t.noShared : link.kind === 'mount' && view === 'mountView' ||
+        link.kind === 'dependency' && link.label !== 'service_started' ? link.label : undefined,
+      labelStyle: { fill: color, fontSize: 12 }, labelBgStyle: { fill: 'var(--bg)' },
+      style: { stroke: color, strokeWidth: 1.6, strokeDasharray: link.kind === 'mount' ? '5 4' : undefined },
+      markerEnd: link.kind === 'dependency' ? { type: MarkerType.ArrowClosed, color } : undefined
+    }
+  })
   return <div className="diagram" ref={container} onDragOver={e => {
     if (disabled || !e.dataTransfer.types.includes(serviceDrag)) return
     e.preventDefault()
@@ -130,7 +163,16 @@ export function Canvas({ add, diagram, t, selected, locate, disabled, visible, p
     add({ x: p.x - 107, y: p.y - 48 })
   }}>
     {!nodes.length && <p className="empty-diagram">{t.emptyGraph}</p>}
-    <ReactFlow<Card> nodes={nodes} edges={edges} nodeTypes={types} nodesDraggable={!disabled} nodesConnectable={false}
+    <ReactFlow<Card> nodes={nodes} edges={edges} nodeTypes={types} nodesDraggable={!disabled} nodesConnectable={!disabled}
+      onConnect={({ source, target }) => {
+        if (disabled) return
+        const from = diagram.items.find(n => n.id === source)
+        const to = diagram.items.find(n => n.id === target)
+        if (!from || !to || from.kind !== 'service') return
+        const kind = to.kind === 'service' ? 'dependency' : to.kind === 'volume' ? 'mount' : 'network'
+        connect({ kind, service: from.name, name: to.name, action: 'add', quick: kind !== 'mount' })
+      }}
+      onEdgeClick={(_, e) => { if (!disabled) edge(diagram.links[Number(e.id.slice(1))]) }}
       onNodeDrag={(_, node) => setDrag({ id: node.id, position: node.position })}
       onNodeDragStop={(_, { id, position, data }) => {
         setDrag(undefined)

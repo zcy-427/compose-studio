@@ -1,4 +1,4 @@
-import { analyzeTopology, evaluateEnvironment, type EnvironmentInput, type Value }
+import { analyzeTopology, inspectMounts, evaluateEnvironment, type EnvironmentInput, type Value }
   from '../../../../packages/compose-core/src/index'
 import type { Analysis, Diagram, FieldRow, Item, Property, Setting } from '../features/workspace/analysis'
 
@@ -10,9 +10,10 @@ export function analyze(input: EnvironmentInput): Analysis {
   const issue = issues.find(i => i.severity !== 'warning') ?? issues[0]
   if (!value) return { issue }
   if (!value.services) return { issue: { code: 'UNSUPPORTED_STRUCTURE', severity: 'unverified' } }
-  const { graph } = analyzeTopology(evaluation)
+  const { graph, issues: diagnostics } = analyzeTopology(evaluation)
   if (!graph) return { issue, failed: true }
-  const diagram: Diagram = { items: [], links: [] }
+  const warnings = diagnostics.filter(i => 'service' in i)
+  const diagram: Diagram = { items: [], links: [], graph, mounts: inspectMounts(evaluation), warnings }
   const services = record(value.services)
   const fields = new Map(sources.map(f => [JSON.stringify(f.pathSegments), f.chain]))
   const networks = new Set<string>()
@@ -74,14 +75,23 @@ export function analyze(input: EnvironmentInput): Analysis {
     node('network', n.name)
   }
   for (const v of graph.volumes) node('volume', v.name)
-  for (const d of graph.dependencies) if (d.state === 'active') {
-    diagram.links.push({ from: 'service:' + d.service, to: 'service:' + d.target, kind: 'dependency' })
+  for (const { state, service, target, condition, required, restart, kind, ref } of graph.dependencies) {
+    if (state !== 'active') continue
+    diagram.links.push({ from: 'service:' + service, to: 'service:' + target, kind: 'dependency', ref,
+      label: kind === 'depends_on' ? condition : kind,
+      edit: kind === 'depends_on' ? { kind: 'dependency', action: 'update', service, name: target,
+        condition, required, restart, ref } : undefined })
   }
-  for (const m of graph.mounts) if (m.state === 'active') {
-    diagram.links.push({ from: 'service:' + m.service, to: 'volume:' + m.volume, kind: 'mount' })
+  for (const { state, service, volume, target, readOnly, ref } of graph.mounts) {
+    if (state !== 'active') continue
+    diagram.links.push({ from: 'service:' + service, to: 'volume:' + volume, kind: 'mount', ref,
+      label: target + (readOnly ? ' · RO' : ' · RW'),
+      edit: { kind: 'mount', action: 'update', service, name: volume, type: 'volume', ref, path: target, previous: target, readOnly } })
   }
-  for (const m of graph.memberships) if (m.state === 'active' && networks.has(m.network)) {
-    diagram.links.push({ from: 'service:' + m.service, to: 'network:' + m.network, kind: 'network' })
+  for (const { state, service, network, ref, implicit } of graph.memberships) {
+    if (state !== 'active' || !networks.has(network)) continue
+    diagram.links.push({ from: 'service:' + service, to: 'network:' + network, kind: 'network', ref, label: network,
+      edit: implicit ? undefined : { kind: 'network', action: 'remove', service, name: network, ref } })
   }
 
   // Display the effective tree, never serialize it back into a source model.

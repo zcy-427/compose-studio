@@ -87,7 +87,7 @@ function literal(value: Value): string {
 }
 
 // Splice one value or one new entry. Never serialize a parent from its merged value.
-function write(file: SourceFile, path: string[], value: Value, edit: ServiceEdit, rename?: SourceRef) {
+export function writeField(file: SourceFile, path: string[], value: Value, edit?: ServiceEdit, rename?: SourceRef) {
   const { text } = file
   const { analysis, refs } = parseSource(file, 0)
   const at = (keys: string[]) => analysis.references.find(r => same(r.pathSegments, keys))
@@ -101,14 +101,14 @@ function write(file: SourceFile, path: string[], value: Value, edit: ServiceEdit
   }
   const splice = (start: number, end: number, replacement: string) =>
     ({ ...file, text: text.slice(0, start) + replacement + text.slice(end) })
-  if (rename) {
+  if (rename && edit) {
     if (rename.fileId !== file.id || rename.kind !== 'scalar') return
     return splice(rename.start, rename.end, key(edit.value))
   }
   const raw = text.slice(ref.start, ref.end)
   const indent = ' '.repeat(ref.column - 1)
   if (depth === path.length) {
-    if (edit.field === 'addPort') {
+    if (edit?.field === 'addPort') {
       if (ref.kind !== 'sequence') return
       const port = JSON.stringify(edit.value)
       if (raw.startsWith('[')) {
@@ -118,16 +118,16 @@ function write(file: SourceFile, path: string[], value: Value, edit: ServiceEdit
       const suffix = raw.endsWith('\n') || raw.endsWith('\r') ? '' : newline
       return splice(ref.end, ref.end, suffix + indent + '- ' + port + newline)
     }
-    if (ref.kind === 'map' || raw.includes('$') ||
+    if ((edit && ref.kind === 'map') || raw.includes('$') ||
         (ref.kind === 'scalar' && /[\r\n]/.test(raw)) ||
         (ref.kind === 'sequence' && /[#&*!]/.test(raw))) return
     const trailing = raw.match(/(?:\r\n?|\n)$/)?.[0] ?? ''
     return splice(ref.start, ref.end, literal(value) + trailing)
   }
   if (ref.kind !== 'map') return
-  const content = edit.field === 'addPort' ? literal([edit.value]) : literal(value)
+  const content = edit?.field === 'addPort' ? literal([edit.value]) : literal(value)
   if (raw.startsWith('{')) {
-    if (raw === '{}' && depth === 1 && edit.field === 'create' &&
+    if (raw === '{}' && depth === 1 && edit?.field === 'create' &&
         /(?:^|[\r\n])services: *$/.test(text.slice(0, ref.start)) && /^(?:\r?\n|$)/.test(text.slice(ref.end))) {
       const start = text.slice(0, ref.start).trimEnd().length
       return splice(start, ref.end, newline + '  ' + key(edit.name) + ':' + newline + '    image: ' + literal(edit.value))
@@ -140,13 +140,13 @@ function write(file: SourceFile, path: string[], value: Value, edit: ServiceEdit
   // Keep generated service bodies readable as more settings are added.
   // Only the new path is formatted; surrounding source remains byte-for-byte.
   const keys = path.slice(depth)
-  if (edit.field === 'create') keys.push('image')
-  const leaf = edit.field === 'create' ? literal(edit.value) : content
+  if (edit?.field === 'create') keys.push('image')
+  const leaf = edit?.field === 'create' ? literal(edit.value) : content
   const entry = keys.map((name, i) => (i ? newline + indent + '  '.repeat(i) : '') + key(name) + ':').join('') + ' ' + leaf
   return splice(ref.start, ref.start, entry + newline + indent)
 }
 
-function equivalent(a: Value, b: Value): boolean {
+export function equivalent(a: Value, b: Value): boolean {
   if (a === b) return true
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => equivalent(v, b[i]))
   return map(a) && map(b) && Object.keys(a).length === Object.keys(b).length &&
@@ -198,7 +198,7 @@ export function previewService(input: PreviewInput, edit: ServiceEdit) {
     if (rename && (origins.length !== 1 || !keyRef || Object.hasOwn(services, edit.value) ||
         referenced(services, name))) return
     const existing = layer ?? { ...target, text: 'services: {}\n' }
-    const candidate = write(existing, path, change.value, edit, rename ? keyRef : undefined)
+    const candidate = writeField(existing, path, change.value, edit, rename ? keyRef : undefined)
     if (!candidate || (file && file.text !== candidate.text)) return
     file = candidate
     const after = evaluateEnvironment({ ...input, files: layer ? files.map(f => f === layer ? candidate : f) : [...files, candidate],

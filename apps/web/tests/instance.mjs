@@ -10,8 +10,10 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { narrowExample, temporary } from './temporary.mjs'
+import { diagnostics, verifyInputs } from './preflight.mjs'
 
-const build = process.argv.includes('--build')
+const verify = process.argv.includes('--verify')
+const build = verify || process.argv.includes('--build')
 const deploy = fileURLToPath(new URL('../../../deploy/compose.yaml', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'studio-e2e-'))
 const override = join(dir, 'check.yaml')
@@ -40,11 +42,11 @@ function docker(args, timeout = 90000) {
   const result = spawnSync('docker', args, { encoding: 'utf8', timeout, maxBuffer: 8 * 1024 * 1024 })
   if (result.error) throw result.error
   if (result.status !== 0) {
-    // Do not echo captured service logs or full command lines in CI.
-    const lines = result.stderr.trim().split('\n')
-    const causes = lines.slice(0, -15).filter(line => /\berror\b/i.test(line)).slice(0, 5)
-    const detail = [...causes, ...lines.slice(-15)].join('\n')
-    throw new Error(`Docker exited with ${result.status ?? result.signal}: ${detail}`)
+    // BuildKit can put diagnostics on either stream; never echo a log tail.
+    const operation = args[0] === 'compose' ? args[args.indexOf(override) + 1] : args[0]
+    const detail = operation === 'build' ? diagnostics(result) : ''
+    throw new Error(`Docker ${operation} exited with ${result.status ?? result.signal}` +
+      (detail ? '\n' + detail : '。请在本机检查该阶段的 Docker 状态或构建记录。'))
   }
   return result.stdout
 }
@@ -154,6 +156,11 @@ const checkLogs = (...values) => {
 }
 
 try {
+  if (verify) {
+    stage = 'Verification preflight'
+    verifyInputs()
+    stage = 'Chromium'
+  }
   browser = await chromium.launch()
   writeFileSync(envFile, '')
   mkdirSync(join(dir, 'empty'))
@@ -164,8 +171,9 @@ try {
     compose('config', '--quiet')
     compose('pull', '--policy', 'missing', 'db', 'gateway')
     stage = 'Studio build'
-    console.log('Building an isolated Studio image (TypeScript, Vite, Maven)…')
-    compose('build', 'studio')
+    console.log('Building an isolated Studio image (Vite, Maven)…')
+    if (verify) compose('build', '--build-arg', 'STUDIO_WEB_CHECKED=true', 'studio')
+    else compose('build', 'studio')
     built = true
   }
   console.log('Testing isolated deployments:', project)

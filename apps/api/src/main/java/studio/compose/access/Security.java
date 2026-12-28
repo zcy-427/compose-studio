@@ -17,8 +17,11 @@ class Security {
         return http
             .logout(AbstractHttpConfigurer::disable)
             .requestCache(AbstractHttpConfigurer::disable)
+            // Monaco positions lines with style attributes and generates theme stylesheets.
+            // Scripts, workers and connections still inherit the same-origin default.
             .headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives(
-                "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")))
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; " +
+                "frame-ancestors 'none'; base-uri 'none'; object-src 'none'")))
             .exceptionHandling(e -> e
                 .authenticationEntryPoint((req, res, ex) -> reject(res, 401))
                 .accessDeniedHandler((req, res, ex) -> reject(res, 403)))

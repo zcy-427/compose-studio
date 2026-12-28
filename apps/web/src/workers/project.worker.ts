@@ -1,6 +1,7 @@
-import { analyzeSource, evaluateEnvironment, sourceLimits, type EnvironmentInput, type SourceFile }
+import { analyzeSource, sourceLimits, type EnvironmentInput, type SourceFile }
   from '../../../../packages/compose-core/src/index'
-import type { ImportResult, Summary } from '../features/workspace/project'
+import type { ImportResult } from '../features/workspace/project'
+import { analyze } from './analyze'
 
 async function read(selected: File[]): Promise<ImportResult> {
   if (!selected.length || selected.length > 50) return { reason: 'fileCount' }
@@ -37,17 +38,9 @@ async function read(selected: File[]): Promise<ImportResult> {
   return { files }
 }
 
-function summarize(input: EnvironmentInput): Summary {
-  const { value, issues } = evaluateEnvironment(input)
-  const issue = issues.find(i => i.severity !== 'warning') ?? issues[0]
-  if (!value) return { issue }
-  if (!value.services) return { issue: { code: 'UNSUPPORTED_STRUCTURE', severity: 'unverified' } }
-  return { services: Object.keys(value.services), issue }
-}
-
 self.onmessage = async ({ data }: MessageEvent<{ selected: File[] } | EnvironmentInput>) => {
   try {
-    self.postMessage('selected' in data ? await read(data.selected) : summarize(data))
+    self.postMessage('selected' in data ? await read(data.selected) : analyze(data))
   } catch {
     self.postMessage('selected' in data ? { reason: 'readFailed' } : { failed: true })
   }

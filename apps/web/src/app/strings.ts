@@ -1,5 +1,11 @@
 export const messages = {
   'zh-CN': {
+    canvas: '画布', split: '分屏', code: '代码', merged: '合并结果', readonly: '只读', editSource: '定位原文',
+    showFiles: '展开文件栏', hideFiles: '收起文件栏', service: '服务', volume: '命名卷', network: '网络',
+    emptyGraph: '当前环境暂无可显示的节点', drawing: '正在布局…', layoutFailed: '无法生成布局，请检查代码。',
+    stale: '画布已过期，修复后更新', zoomIn: '放大', zoomOut: '缩小', fit: '适应视口',
+    replace: '当前项目有未保存的修改。放弃修改并打开另一个项目？', changed: '已修改',
+    toCanvas: '返回画布', location: '光标位置', locateProblem: '定位问题', temporaryEdit: '修改仅保留在本次会话中。',
     create: '空白新建', example: '打开示例', importFiles: '导入配置', drop: '松开导入 YAML 文件',
     reading: '正在读取文件…', untitled: '未命名项目', exampleName: '多环境示例', imported: '导入的项目',
     defaultEnv: '默认', development: '开发', production: '生产', environment: '环境', newEnv: '新建环境',
@@ -34,6 +40,12 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    canvas: 'Canvas', split: 'Split', code: 'Code', merged: 'Merged', readonly: 'Read only', editSource: 'Go to source',
+    showFiles: 'Show files', hideFiles: 'Hide files', service: 'Service', volume: 'Volume', network: 'Network',
+    emptyGraph: 'No nodes in this environment', drawing: 'Arranging nodes…', layoutFailed: 'Layout failed. Check the source.',
+    stale: 'Canvas out of date until fixed', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit view',
+    replace: 'Discard changes to the current project and open another one?', changed: 'Modified',
+    toCanvas: 'Return to canvas', location: 'Cursor position', locateProblem: 'Go to issue', temporaryEdit: 'Changes stay in this session only.',
     create: 'New blank project', example: 'Open example', importFiles: 'Import files', drop: 'Drop YAML files to import',
     reading: 'Reading files…', untitled: 'Untitled project', exampleName: 'Multi-environment example', imported: 'Imported project',
     defaultEnv: 'Default', development: 'Development', production: 'Production', environment: 'Environment', newEnv: 'New environment',

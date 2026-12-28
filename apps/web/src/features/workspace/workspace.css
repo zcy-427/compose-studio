@@ -3,16 +3,15 @@
 }
 .workspace-title { justify-content: space-between; margin-bottom: 34px; flex-wrap: wrap }
 .workspace-title h1 { margin: 0; outline: none }
-.workspace-title > div, .workspace-main, .source { min-width: 0; overflow-wrap: anywhere }
+.workspace-title > div, .workspace-main { min-width: 0; overflow-wrap: anywhere }
 .workspace-main { flex: 1 }
 .workspace-actions { flex-wrap: wrap }
 .workspace-actions button { justify-content: center }
 .workspace-actions button:not(.primary) svg, .resume { color: var(--accent) }
-.resume, .back { margin-left: -10px }
-.back { color: var(--secondary); margin-bottom: 4px }
+.resume { margin-left: -10px }
 .resume, .import-error { margin-bottom: 24px }
 .drop-target {
-  position: fixed; inset: 12px; display: grid; place-items: center; pointer-events: none;
+  position: fixed; z-index: 10; inset: 12px; display: grid; place-items: center; pointer-events: none;
   background: color-mix(in srgb, var(--bg) 94%, transparent);
   color: var(--accent); font-size: 20px; border: 2px dashed; border-radius: 10px;
 }
@@ -20,19 +19,6 @@ select {
   font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); margin: 0;
   border: 1px solid var(--line); border-radius: 6px; padding: 7px; min-width: 0; cursor: pointer;
 }
-.project-tools select { min-width: min(135px, 48%); max-width: 55%; font-weight: 600 }
-.project-tools p, .services { font-size: 14px }
-.project-files { display: grid; grid-template-columns: 29% minmax(0, 1fr); gap: 24px; padding: 20px 0 }
-.project-files h3 { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--secondary) }
-.file-list + .file-list { margin-top: 18px }
-.file-list button { color: var(--ink); width: 100%; text-align: left }
-.file-list button[aria-current=true] { background: var(--soft); color: var(--accent); font-weight: 600 }
-.file-list span { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--secondary) }
-.source pre {
-  font: 14px/1.65 Consolas, ui-monospace, monospace; margin: 0; background: var(--soft);
-  padding: 16px; border-radius: 6px; overflow: auto; max-height: 50vh; min-height: 200px;
-}
-.services { border-top: 1px solid var(--line); padding-top: 14px }
 dialog {
   padding: 0; background: var(--bg); color: var(--ink); width: min(570px, 94vw); max-width: 96vw;
   max-height: 92dvh; border: none; border-radius: 12px; overflow-wrap: anywhere; font-size: 14px;
@@ -60,17 +46,10 @@ dialog footer button { flex: none }
 dialog footer p { margin-right: auto }
 @media (max-width: 950px) {
   .workspace-title { gap: 18px; margin-bottom: 24px }
-  .project-files { gap: 12px }
 }
 @media (max-width: 600px) {
   .workspace-actions { gap: 3px }
   .workspace-actions button { padding: 8px }
-  .project-files { display: block }
-  .file-list { display: flex; flex-wrap: wrap; align-items: center; gap: 4px }
-  .file-list button { width: auto; max-width: 100% }
-  .file-list h3 { margin: 0 }
-  .file-list + .file-list { margin-top: 4px }
-  .source { margin-top: 16px }
   .import-body { padding: 16px }
   dialog footer { padding: 12px 16px; flex-wrap: wrap }
   dialog footer p { width: 100% }

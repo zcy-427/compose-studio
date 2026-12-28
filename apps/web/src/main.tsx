@@ -19,7 +19,14 @@ function App() {
   const pending = useRef(false)
   const prefs = workspace?.settings.preferences
   const t = messages[prefs?.language ?? 'zh-CN']
-  const expanded = prefs?.panel === 'expanded'
+  const [inside, setInside] = useState(false)
+  const [editorPrefs, setEditorPrefs] = useState(false)
+  const expanded = inside ? editorPrefs : prefs?.panel === 'expanded'
+
+  useEffect(() => {
+    if (!workspace) setInside(false)
+    if (!inside) setEditorPrefs(false)
+  }, [workspace, inside])
 
   useEffect(() => {
     document.documentElement.lang = prefs?.language ?? 'zh-CN'
@@ -95,12 +102,12 @@ function App() {
           await connect()
         })}><LogOut size={16}/>{t.logout}</button>}
         <button disabled={busy} aria-label={expanded ? t.hide : t.show} title={expanded ? t.hide : t.show}
-          onClick={() => change({panel: expanded ? 'collapsed' : 'expanded'})}>
+          onClick={() => inside ? setEditorPrefs(!expanded) : change({panel: expanded ? 'collapsed' : 'expanded'})}>
           {expanded ? <PanelRightClose size={19}/> : <PanelRightOpen size={19}/>}
         </button>
       </div>}
     </div></header>
-    <main className="wrap">
+    <main className={inside && !problem ? 'studio' : 'wrap'}>
       {problem ? <div className="prompt" role="alert">
         <h2>{t[problem]}</h2>
         {unconfirmed && <p>{t.unsure}</p>}
@@ -126,7 +133,7 @@ function App() {
         {invalid && <p className="warning" role="alert">{t.invalid}</p>}
         <button disabled={busy} className="primary">{t.unlock}</button>
       </form> : !workspace && <p role="status">{t.loading}</p>}
-      {workspace && prefs && <WorkspaceView t={t} paused={!!problem}
+      {workspace && prefs && <WorkspaceView t={t} paused={!!problem} dark={prefs.theme === 'dark'} home={!inside} setInside={setInside}
         directories={<Directories roots={workspace.roots} t={t} refresh={refresh} busy={busy}/>}
         preferences={expanded && <PreferencesPanel t={t} prefs={prefs} change={change} busy={busy} saving={saving}/>}/>}
     </main>

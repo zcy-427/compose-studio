@@ -1,6 +1,6 @@
 import { analyzeTopology, evaluateEnvironment, type EnvironmentInput, type Value }
   from '../../../../packages/compose-core/src/index'
-import type { Analysis, Diagram, FieldRow, Item, Property } from '../features/workspace/analysis'
+import type { Analysis, Diagram, FieldRow, Item, Property, Setting } from '../features/workspace/analysis'
 
 const record = (value: Value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 
@@ -25,9 +25,10 @@ export function analyze(input: EnvironmentInput): Analysis {
     return item
   }
   for (const { name, enabled } of graph.services) {
-    if (!enabled) continue
     const item = node('service', name)
-    const { image, ports } = record(services[name])
+    item.inactive = !enabled
+    const spec = record(services[name])
+    const { image, ports, build, healthcheck } = spec
     const properties: Property[] = []
     item.properties = properties
     function add(pathSegments: (string | number)[], value: string, container?: string) {
@@ -44,6 +45,29 @@ export function analyze(input: EnvironmentInput): Analysis {
       item.image = image
       add(['services', name, 'image'], image)
     }
+    const settings: Setting[] = []
+    item.settings = settings
+    function setting(key: Setting['key'], path: string[], value?: Value, unsafe = false) {
+      const chain = fields.get(JSON.stringify(['services', name, ...path])) ?? []
+      const origins = chain.map(o => key === 'rename' ? o.keyRef ?? o.ref : o.ref)
+      const codeOnly = unsafe || chain.some(o => o.bindings.length || o.via?.length || o.ref.kind === 'alias') ||
+        (key !== 'rename' && (value === null || typeof value === 'object' && !Array.isArray(value)))
+      const text = Array.isArray(value) && key === 'profiles' ? value.join(', ') :
+        value && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '')
+      settings.push({ key, value: text, origins, codeOnly })
+    }
+    setting('rename', [], name, item.origins.length !== 1 ||
+      graph.dependencies.some(d => d.target === name))
+    if (typeof image !== 'string') setting('image', ['image'], image)
+    setting('addPort', ['ports'])
+    if (typeof build === 'string') setting('context', ['build'], build)
+    else setting('context', ['build', 'context'], record(build).context)
+    setting('dockerfile', ['build', 'dockerfile'], record(build).dockerfile, !!record(build).dockerfile_inline)
+    setting('restart', ['restart'], spec.restart)
+    const health = record(healthcheck)
+    setting('healthcheck', ['healthcheck', 'test'], health.test, !!health.disable)
+    for (const k of ['interval', 'timeout', 'retries'] as const) setting(k, ['healthcheck', k], health[k])
+    for (const k of ['cpus', 'mem_limit', 'profiles'] as const) setting(k, [k], spec[k])
   }
   for (const n of graph.networks) if (!n.implicit) {
     networks.add(n.name)

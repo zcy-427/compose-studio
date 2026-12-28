@@ -1,4 +1,4 @@
-import type { SourceFile, ScalarEdit } from '../../../../../packages/compose-core/src/index'
+import type { SourceFile, ScalarEdit, ServiceEdit } from '../../../../../packages/compose-core/src/index'
 import base from '../../../../../docs/examples/compose.yaml?raw'
 import dev from '../../../../../docs/examples/compose.dev.yaml?raw'
 import prod from '../../../../../docs/examples/compose.prod.yaml?raw'
@@ -8,7 +8,7 @@ export type Environment = { id: string; name: string; fileIds: string[] }
 export type Project = { name: string; files: SourceFile[]; environments: Environment[] }
 
 export type PreviewRequest = {
-  project: Project; environmentId: string; edit: ScalarEdit; overlay?: Pick<SourceFile, 'id' | 'path'>
+  project: Project; environmentId: string; edit: ScalarEdit | ServiceEdit; overlay?: Pick<SourceFile, 'id' | 'path'>
 }
 
 export type ImportError = {

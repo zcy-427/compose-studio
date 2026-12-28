@@ -5,7 +5,7 @@ import type { Project } from './project'
 export type Layout = Record<string, XYPosition>
 type Snapshot = { project: Project; layouts: Record<string, Layout> }
 type Step = {
-  kind: 'typeCode' | 'moveNode' | 'editProperty' | 'createLayer'
+  kind: 'createService' | 'typeCode' | 'moveNode' | 'editProperty' | 'createLayer'
   name: string; env: string; affected: string[]
   before: Range; after: Range; state: Snapshot; time?: number
 }
@@ -45,7 +45,9 @@ export function typeCode(history: Timeline, env: string, id: string, text: strin
     state: { ...state, project: { ...project, files } } }, true)
 }
 
-export function applyProperty(history: Timeline, env: string, before: Range, edit: Candidate) {
+type NodeChange = { name: string; position?: XYPosition; previous?: string }
+
+export function applyProperty(history: Timeline, env: string, before: Range, edit: Candidate, node?: NodeChange) {
   const state = snapshot(history)
   const { project } = state
   const { file, affected, range: after } = edit
@@ -53,8 +55,21 @@ export function applyProperty(history: Timeline, env: string, before: Range, edi
   const files = create ? [...project.files, file] : project.files.map(f => f.id === file.id ? file : f)
   const environments = create ? project.environments.map(e => e.id === env ?
     { ...e, fileIds: [...e.fileIds, file.id] } : e) : project.environments
-  return append(history, { kind: create ? 'createLayer' : 'editProperty', name: file.path, env,
-    before, after, affected, state: { ...state, project: { ...project, files, environments } } })
+  let layouts = state.layouts
+  if (node) {
+    const layout = { ...layouts[env] }
+    const old = 'service:' + node.previous
+    const point = node.previous ? layout[old] : node.position
+    if (point) {
+      if (node.previous) delete layout[old]
+      layout['service:' + node.name] = point
+      layouts = { ...layouts, [env]: layout }
+    }
+  }
+  const add = node && !node.previous
+  return append(history, { kind: add ? 'createService' : create ? 'createLayer' : 'editProperty',
+    name: add ? node.name + ' · ' + file.path : file.path, env, before, after, affected,
+    state: { layouts, project: { ...project, files, environments } } })
 }
 
 export function moveNode(history: Timeline, env: string, item: Item, position: XYPosition) {

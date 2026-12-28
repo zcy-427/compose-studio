@@ -151,6 +151,23 @@ if (field) {
 
 若共享镜像需要单独覆盖，调用 `previewImageOverride(project, edit, { id, path })`。只接受单一直接来源的 `services.<服务>.image`。目标须为当前环境的独占末层，或由调用方确认名称并分配新 ID 的新文件。成功返回候选 `file` 及新值的 `ref`，调用方负责原子地加入新文件与环境关联。无法验证仅镜像变化时返回 `undefined`，保留原稿。不能用此方法追加端口来模拟替换。
 
+## 服务与运行属性
+
+从当前工作副本生成候选文件。以下操作只在开发层添加一个服务，不修改输入：
+
+```ts
+import { previewService } from '@compose-studio/compose-core'
+
+const result = previewService(project, {
+  name: 'worker', field: 'create', value: 'demo:v1',
+  target: { id: 'dev', path: 'compose.dev.yaml' }
+})
+```
+
+`field` 可选 `create`、`rename`、`image`、`addPort`（如 `8123:80`）、`context`、`dockerfile`、`restart`、`healthcheck`（命令或 JSON 命令数组）、`interval`、`timeout`、`retries`、`cpus`、`mem_limit`、`profiles`（逗号分隔）。直接修改已有宿主机端口仍用 `previewEdit`。
+
+调用方确认写入目标，只有明确选择共享文件时传 `shared: true`。引擎按原文区间插入或替换，逐环境核对预期变化。成功返回 `{ file, range, affected }`，分别为候选文件、新定位区间、受影响环境 ID。新文件由调用方与当前环境一并关联。重名、输入无效或不能无损写入时返回 `undefined`，不产生部分结果。见[往返测试](tests/service.test.mjs)。
+
 ## 单文件 YAML 分析
 
 ```ts

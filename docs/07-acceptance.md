@@ -16,9 +16,46 @@
 
 复验入口：[部署与恢复](../deploy/README.md) · [实例测试](../apps/web/tests/instance.mjs) · [任务及前置](specs/README.md#group-12)。#69 合入后的一次主线复测因拉取 PostgreSQL 镜像遇到 HTTP 502 中断，[重跑通过](https://github.com/zcy-427/compose-studio/actions/runs/52053848661)。
 
-下文是后续正式工程的验收条件。项目编辑场景尚未执行。只用临时目录、虚构变量、隔离的测试实例与受控样例，不在用户的项目上做故障注入。
+<a id="engine-acceptance"></a>
+## 已验收：4.2 配置引擎
+
+2026-12-28，[配置引擎（#13）](specs/4.2-compose-engine.md)通过联合验收。[#22–#27](specs/README.md#group-13) 六项均已合入，基线 [ef6a2f4](https://github.com/zcy-427/compose-studio/commit/ef6a2f4026ecfc9aa84d1d14122673d6c14363a3) 的[主线复测](https://github.com/zcy-427/compose-studio/actions/runs/52135580469)通过。
+
+**开发冲突解除，生产生效配置不变。** [联合测试](../packages/compose-core/tests/acceptance.test.mjs)先返回开发环境的一条 `127.0.0.1:8080/tcp` 冲突：web 位于[基础文件](examples/compose.yaml#L5) 5:9，api 位于[开发覆盖](examples/compose.dev.yaml#L4) 4:9。沿 api 的位置找到发布端口，预览改为 8081，容器端口仍为 80，候选全文与[修复样例](examples/compose.dev.fixed.yaml)一致。新一轮开发检查完成时，生产仍在检查；此时提交旧生产结果被拒绝。最新结果与全检一致，生产 api 不发布端口，重启策略仍为 `unless-stopped`。
+
+| 子任务 | 联合复核结果 | 合入与验证 |
+|---|---|---|
+| [#22 原文与位置](../packages/compose-core/tests/source.test.mjs) | 中文、注释、引号、锚点、扩展和不同换行逐字保留。多文档不截取首段，未知标签和超限输入分开处理。 | [PR #74](https://github.com/zcy-427/compose-studio/pull/74) · [CI](https://github.com/zcy-427/compose-studio/actions/runs/52086555872) |
+| [#23 环境求值](../packages/compose-core/tests/evaluation.test.mjs) | 核对覆盖次序、命令与挂载合并、变量优先级、空值、继承及相同生效值的不同绑定。 | [PR #75](https://github.com/zcy-427/compose-studio/pull/75) · [CI](https://github.com/zcy-427/compose-studio/actions/runs/52088561476) |
+| [#24 拓扑](../packages/compose-core/tests/topology.test.mjs) | web 依赖 api，api 挂载 data；共同入网不增加依赖。切换 profiles 后能区分未启用服务、缺失引用与环路。 | [PR #76](https://github.com/zcy-427/compose-studio/pull/76) · [CI](https://github.com/zcy-427/compose-studio/actions/runs/52090562234) |
+| [#25 端口](../packages/compose-core/tests/ports.test.mjs) | 不同协议、发布端口或仅容器端口相同不误报；地址或变量不明确时保留未验证。 | [PR #77](https://github.com/zcy-427/compose-studio/pull/77) · [CI](https://github.com/zcy-427/compose-studio/actions/runs/52092534090) |
+| [#26 修改预览](../packages/compose-core/tests/preview.test.mjs) | 旧文本、共享别名、多来源未选定及意外追加或合并映射均不交付候选稿。 | [PR #78](https://github.com/zcy-427/compose-studio/pull/78) · [CI](https://github.com/zcy-427/compose-studio/actions/runs/52132780168) |
+| [#27 增量诊断](../packages/compose-core/tests/diagnostics.test.mjs) | 共享输入优先检查当前环境。旧修订、旧环境、旧变量代次的回复不覆盖新诊断；求值失败保留原稿，不能沿用旧结果回写。 | [PR #79](https://github.com/zcy-427/compose-studio/pull/79) · [CI](https://github.com/zcy-427/compose-studio/actions/runs/52135126908) |
+
+### 正确性样本与复验
+
+在仓库根目录按[验收说明](../deploy/README.md#verification)执行 `npm run verify`。本地使用 Node.js 24.13.0、Docker Compose 5.1.0，加入联合用例后通过 100 项引擎测试、27 项 Compose 对照（20 项编辑前后对照、5 项多文件对照、2 项拓扑对照）及隔离部署与 Playwright 实例回归。#26 合入后曾有一次实例恢复超时，[同一提交重试通过](https://github.com/zcy-427/compose-studio/actions/runs/52133266841)。
+
+[V01–V20](../packages/compose-core/tests/engine-cases.mjs) 逐项列出输入、目标字段、旧值与新值。20/20 组原文逐字往返，20/20 组候选全文和生效字段变化符合预期，编辑前后均无误报。仅将固定输入和人工指定的修改结果送入 [Compose 规范化对照](../packages/compose-core/tests/compose.config.mjs)，40 份配置的声明字段与生效拓扑均相符；不启动样例服务。
+
+[E01–E10](../packages/compose-core/tests/acceptance.test.mjs) 每组预置一个错误及其位置，标记在分析前移除。实际各报一条预期错误，无额外错误、无漏报。文件、行列和 UTF-16 起始偏移匹配 14/14 处。下表为各自 `compose.yaml` 的行:列，从 1 开始，主位置在前。
+
+| 样本 | 实测诊断 | 位置 |
+|---|---|---|
+| E01 短写端口争用 | PORT_CONFLICT | 2:31、3:31 |
+| E02 缺少服务 | MISSING_SERVICE | 2:36 |
+| E03 必需依赖未启用 | INACTIVE_DEPENDENCY | 2:36、3:35 |
+| E04 未声明网络 | MISSING_NETWORK | 2:34 |
+| E05 未声明命名卷 | MISSING_VOLUME | 2:33 |
+| E06 依赖闭环 | DEPENDENCY_CYCLE | 3:36、2:36 |
+| E07 必需变量缺失 | REQUIRED_VARIABLE_MISSING | 3:19 |
+| E08 缺失闭引号 | YAML_SYNTAX_ERROR | 4:12 |
+| E09 重复键 | YAML_SYNTAX_ERROR | 4:5 |
+| E10 长短写法端口争用 | PORT_CONFLICT | 2:31、8:20 |
 
 ## 1. 先验证一条完整路径
+
+下文涉及工作台交互、挂载和写盘的项目编辑场景尚未执行。只用临时目录、虚构变量、隔离的测试实例与受控样例，不在用户的项目上做故障注入。
 
 用[基础](examples/compose.yaml)、[开发](examples/compose.dev.yaml)和[生产](examples/compose.prod.yaml)三份输入，分别走临时导入和挂载目录两种入口。[预期修复结果](examples/compose.dev.fixed.yaml)只做对照，不参与发现或导出。
 

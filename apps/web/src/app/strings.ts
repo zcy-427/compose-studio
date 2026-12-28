@@ -1,5 +1,10 @@
 export const messages = {
   'zh-CN': {
+    arrange: '重排布局', vertical: '纵向布局', horizontal: '横向布局', byNetwork: '按网络分组',
+    selectionOnly: '仅重排选区', lockNodes: '锁定节点', unlockNodes: '解锁节点', lockedNode: '已锁定',
+    searchNodes: '搜索节点', boxSelect: '框选', noMatches: '未找到节点', selectedNodes: '已选',
+    scope: '启用范围', showInactive: '显示未启用的服务', portConflict: '端口冲突',
+    inactiveDependency: '必要依赖未启用', missingDependency: '缺少必要依赖',
     relations: '关系', overview: '编排', networkView: '网络拓扑', mountView: '全部挂载', newNetwork: '新建网络',
     newVolume: '新建卷', dependency: '启动依赖', mount: '挂载', connect: '添加关系', disconnect: '解除关系',
     linkTarget: '依赖服务', join: '加入网络', resourceName: '资源名称', declare: '创建资源', editRelation: '编辑关系',
@@ -61,6 +66,11 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    arrange: 'Arrange', vertical: 'Top to bottom', horizontal: 'Left to right', byNetwork: 'Group by network',
+    selectionOnly: 'Selection only', lockNodes: 'Lock nodes', unlockNodes: 'Unlock nodes', lockedNode: 'Locked',
+    searchNodes: 'Find nodes', boxSelect: 'Box select', noMatches: 'No matches', selectedNodes: 'Selected',
+    scope: 'Active profiles', showInactive: 'Show inactive services', portConflict: 'Port conflict',
+    inactiveDependency: 'Inactive required dependency', missingDependency: 'Missing required dependency',
     relations: 'Relations', overview: 'Overview', networkView: 'Networks', mountView: 'All mounts', newNetwork: 'New network',
     newVolume: 'New volume', dependency: 'Dependency', mount: 'Mount', connect: 'Add relation', disconnect: 'Disconnect',
     linkTarget: 'Depends on', join: 'Join network', resourceName: 'Resource name', declare: 'Create resource', editRelation: 'Edit relation',

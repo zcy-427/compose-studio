@@ -8,6 +8,7 @@ import { privateTarget } from './ServiceForm'
 import { checkName, usePreview } from './preview'
 
 type Props = {
+  hiddenServices?: Set<string>
   diagram: Diagram; project: Project; env: Environment; t: Copy; selected?: string
   view: View; switchView: (view: View) => void
   initial?: Connection; edit: (connection?: Connection) => void
@@ -128,7 +129,8 @@ function Editor({ initial, diagram, project, env, t, locate, edit, apply }: Prop
 
 export function Relations(props: Props) {
   const { diagram: { graph, links, warnings, mounts }, view, selected, initial, edit, t, locate } = props
-  const current = graph.services.find(s => 'service:' + s.name === selected) ?? graph.services[0]
+  const visible = graph.services.filter(s => !props.hiddenServices?.has(s.name))
+  const current = visible.find(s => 'service:' + s.name === selected) ?? visible[0]
   const declare = (kind: 'network' | 'mount') => edit({ kind, action: 'declare', name: '', service: '' })
   const add = (kind: Connection['kind']) => edit({ kind, action: 'add', name: '', service: current.name })
   const risks = warnings.filter(w => w.code === 'DEPENDENCY_CYCLE' || w.code === 'NO_SHARED_NETWORK')
@@ -158,8 +160,8 @@ export function Relations(props: Props) {
           onClick={() => add('network')}><Plus size={15}/>{t.join}</button></h3>
         {graph.networks.map(n => <div key={n.name} className="members">
           <bdi>{n.name}{n.implicit && ' · ' + t.implicit}</bdi>
-          <div>{graph.memberships.filter(m => m.network === n.name).map((m, i) =>
-            <button key={i} onClick={() => m.implicit ? locate(m.ref) :
+          <div>{graph.memberships.filter(m => m.network === n.name && !props.hiddenServices?.has(m.service)).map((m, i) =>
+            <button key={i} className={m.state === 'source-inactive' ? 'inactive' : ''} onClick={() => m.implicit ? locate(m.ref) :
               edit({ kind: 'network', action: 'remove', service: m.service, name: m.network, ref: m.ref })}>
               {m.service}
             </button>)}</div>
@@ -167,8 +169,8 @@ export function Relations(props: Props) {
       </>}
       {view !== 'networkView' && <>
         <h3>{t.mount}<button disabled={!current} onClick={() => add('mount')}><Plus size={15}/>{t.mount}</button></h3>
-        {mounts.filter(m => view === 'mountView' || m.type === 'volume').map((m, i) =>
-          <button key={i} className="relation-row" onClick={() => m.standalone || m.duplicate ? locate(m.ref) :
+        {mounts.filter(m => !props.hiddenServices?.has(m.service) && (view === 'mountView' || m.type === 'volume')).map((m, i) =>
+          <button key={i} className={graph.services.some(s => s.name === m.service && !s.enabled) ? 'relation-row inactive' : 'relation-row'} onClick={() => m.standalone || m.duplicate ? locate(m.ref) :
             edit({ kind: 'mount', action: 'update', service: m.service, name: m.name, type: m.type,
               ref: m.ref, path: m.path, previous: m.path, readOnly: m.readOnly })}>
             <span>{m.service} · {t[m.type]} {m.name} → {m.path}

@@ -1,4 +1,4 @@
-import type { EvaluationIssue, SourceRef, FieldSource, SourceFile, ServiceField, Topology, TopologyIssue, Mount, RelationEdit } from '../../../../../packages/compose-core/src/index'
+import type { EvaluationIssue, SourceRef, FieldSource, SourceFile, ServiceField, Topology, TopologyIssue, PortConflict, Mount, RelationEdit } from '../../../../../packages/compose-core/src/index'
 
 export type Location = Pick<SourceRef, 'fileId' | 'line' | 'column' | 'start' | 'end'>
 export type Range = Pick<Location, 'fileId' | 'start' | 'end'>
@@ -26,6 +26,7 @@ export type Diagram = {
   graph: Topology
   mounts: Mount[]
   warnings: TopologyIssue[]
+  conflicts: PortConflict[]
   items: Item[]
   links: Link[]
 }

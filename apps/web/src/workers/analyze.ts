@@ -1,19 +1,20 @@
-import { analyzeTopology, inspectMounts, evaluateEnvironment, type EnvironmentInput, type Value }
+import { analyzePorts, analyzeTopology, inspectMounts, evaluateEnvironment, type EnvironmentInput, type Value }
   from '../../../../packages/compose-core/src/index'
 import type { Analysis, Diagram, FieldRow, Item, Property, Setting } from '../features/workspace/analysis'
 
 const record = (value: Value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 
-export function analyze(input: EnvironmentInput): Analysis {
+export function analyze(input: EnvironmentInput & { profiles?: string[] }): Analysis {
   const evaluation = evaluateEnvironment(input)
   const { value, issues, sources } = evaluation
   const issue = issues.find(i => i.severity !== 'warning') ?? issues[0]
   if (!value) return { issue }
   if (!value.services) return { issue: { code: 'UNSUPPORTED_STRUCTURE', severity: 'unverified' } }
-  const { graph, issues: diagnostics } = analyzeTopology(evaluation)
+  const { graph, issues: diagnostics } = analyzeTopology(evaluation, input.profiles)
   if (!graph) return { issue, failed: true }
   const warnings = diagnostics.filter(i => 'service' in i)
-  const diagram: Diagram = { items: [], links: [], graph, mounts: inspectMounts(evaluation), warnings }
+  const conflicts = analyzePorts(evaluation, input.profiles).issues.filter(i => i.code === 'PORT_CONFLICT')
+  const diagram: Diagram = { items: [], links: [], graph, mounts: inspectMounts(evaluation), warnings, conflicts }
   const services = record(value.services)
   const fields = new Map(sources.map(f => [JSON.stringify(f.pathSegments), f.chain]))
   const networks = new Set<string>()

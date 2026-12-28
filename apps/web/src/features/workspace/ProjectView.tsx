@@ -9,7 +9,7 @@ import { projectWorker, unassigned, type Environment, type Project } from './pro
 import { atSource, type Analysis, type Diagram, type Item, type Range, type Connection, type View } from './analysis'
 import { Relations } from './Relations'
 import { Properties } from './Properties'
-import { start, snapshot, applyProperty, moveNode, typeCode } from './history'
+import { start, snapshot, applyProperty, changeLayout, typeCode, type Layout } from './history'
 import './editor.css'
 
 type Props = {
@@ -20,35 +20,41 @@ const modes = { canvas: Workflow, split: Columns2, code: CodeXml }
 type Mode = keyof typeof modes
 const narrow = () => window.matchMedia('(max-width: 760px)').matches
 
-function useAnalysis(files: Project['files'], environment: Environment) {
+const none: string[] = []
+
+function useAnalysis(files: Project['files'], environment: Environment, profiles: string[]) {
   const [state, setState] = useState<{
-    files: Project['files']; environment: Environment; result: Analysis; previous?: Diagram
+    files: Project['files']; environment: Environment; profiles: string[]; result: Analysis; previous?: Diagram
   }>()
   useEffect(() => {
     let job: Worker | undefined
     let active = true
     function accept(result: Analysis) {
       if (!active) return
-      setState(old => ({ files, environment, result, previous: result.diagram ??
+      setState(old => ({ files, environment, profiles, result, previous: result.diagram ??
         (environment === old?.environment ? old.previous : undefined) }))
     }
     const timer = window.setTimeout(() => {
       job = projectWorker()
       job.onmessage = e => accept(e.data)
       job.onerror = () => accept({ failed: true })
-      job.postMessage({ files: files.filter(f => environment.fileIds.includes(f.id)), environment })
+      job.postMessage({ files: files.filter(f => environment.fileIds.includes(f.id)), environment, profiles })
     }, 120)
     return () => { active = false; window.clearTimeout(timer); job?.terminate() }
-  }, [files, environment])
+  }, [files, environment, profiles])
   if (state?.environment !== environment) return {}
-  return { result: state.files === files ? state.result : undefined, diagram: state.previous }
+  return { result: state.files === files && state.profiles === profiles ? state.result : undefined, diagram: state.previous }
 }
 
 export default function ProjectView({ project, dark, t, dirty, heading, importer }: Props) {
   const [history, setHistory] = useState(() => start(project))
   const [adding, setAdding] = useState<{ position?: XYPosition }>()
   const [showHistory, setShowHistory] = useState(false)
-  const { project: draft, layouts } = snapshot(history)
+  const [anchors, setAnchors] = useState<Layout>({})
+  const [enabled, setEnabled] = useState<Record<string, string[]>>({})
+  const [showInactive, setShowInactive] = useState(false)
+  const [scopeOpen, setScopeOpen] = useState(false)
+  const { project: draft, positions } = snapshot(history)
   const { files, environments } = draft
   const [envId, setEnvId] = useState(environments[0].id)
   const env = environments.find(e => e.id === envId)!
@@ -62,7 +68,10 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const [jump, setJump] = useState<Range>()
   const surface = useRef<HTMLDivElement>(null)
   const [notice, setNotice] = useState(false)
-  const { result, diagram } = useAnalysis(files, env)
+  const profiles = enabled[envId] ?? none
+  const { result, diagram } = useAnalysis(files, env, profiles)
+  const choices = [...new Set([...(diagram?.graph.services.flatMap(s => s.profiles) ?? []), ...profiles])].sort()
+  const inactive = new Set(diagram?.graph.services.filter(s => !s.enabled).map(s => s.name))
   const current = files.find(f => f.id === active)!
   const unused = unassigned(draft)
   const others = files.filter(f => !env.fileIds.includes(f.id) && !unused.includes(f))
@@ -83,7 +92,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     }}>
     <Plus size={17}/><span>{t.addService}<small>{target}</small></span>
   </button>
-  const changed = !!modified.length || !!Object.keys(layouts).length
+  const changed = !!modified.length || !!Object.keys(positions).length
   useEffect(() => {
     dirty(changed)
     if (!changed) return
@@ -166,12 +175,14 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     setHistory({ ...history, index })
     if (!step) return
     setEnvId(step.env)
+    if (step.state.project === snapshot(history).project && step.env === envId) return
     const ref = before ? step.before : step.after
     source(ref.fileId, ref)
     if (step.kind === 'moveNode') setMode('split')
   }
 
   const relations = tab === 'relations' && result?.diagram
+  const missing = result?.diagram?.warnings.filter(w => w.code === 'INACTIVE_DEPENDENCY' || w.code === 'MISSING_SERVICE')
   const cycle = result?.diagram?.warnings.find(w => w.code === 'DEPENDENCY_CYCLE')
   const visibleMerged = tab === 'merged' && !!result?.rows
   const properties = tab === 'properties' && service
@@ -180,7 +191,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       if (adding) return
       if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) {
         // Keep native editing inside a not-yet-applied property input.
-        if ((e.target as Element).closest('.properties input')) return
+        if ((e.target as Element).closest('.properties input, .canvas-tools input')) return
         e.preventDefault()
         e.stopPropagation()
         travel(history.index + (e.shiftKey || e.key.toLowerCase() === 'y' ? 1 : -1))
@@ -190,6 +201,8 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         e.preventDefault()
         setNotice(true)
       }
+      if (e.key === 'Escape' && scopeOpen) { setScopeOpen(false); return }
+      if (e.key === 'Escape' && (e.target as Element).closest('.canvas-tools')) return
       if (e.key === 'Escape' && narrow() && sidebar) { setSidebar(false); return }
       if (e.key === 'F6' || (e.key === 'Escape' && mode !== 'canvas')) {
         e.preventDefault()
@@ -207,6 +220,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       </button>
       <select aria-label={t.environment} value={env.id} onChange={e => {
         const next = environments.find(group => group.id === e.target.value)!
+        setScopeOpen(false)
         setView('overview')
         setEnvId(next.id)
         setActive(next.fileIds[0])
@@ -215,6 +229,23 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       }}>
         {environments.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
       </select>
+      {!!choices.length && <div className="profile-scope" onBlur={e => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setScopeOpen(false)
+      }}>
+        <button aria-label={t.scope} aria-expanded={scopeOpen} onClick={() => setScopeOpen(!scopeOpen)}>
+          {t.profiles} · {profiles.length}
+        </button>
+        {scopeOpen && <div className="tool-menu" role="group" aria-label={t.scope} tabIndex={-1}>
+          {choices.map(name => <label key={name}>
+            <input type="checkbox" checked={profiles.includes(name)} onChange={e => {
+              const next = e.target.checked ? [...profiles, name] : profiles.filter(p => p !== name)
+              setEnabled({ ...enabled, [envId]: next })
+            }}/><bdi>{name}</bdi>
+          </label>)}
+          <label><input type="checkbox" checked={showInactive}
+            onChange={e => setShowInactive(e.target.checked)}/>{t.showInactive}</label>
+        </div>}
+      </div>}
       <div className="history-tools">
         {!sidebar && add}
         <button aria-label={t.undo} title={t.undo + ' (Ctrl+Z)'} disabled={!history.index}
@@ -246,8 +277,9 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         {diagram ? <Canvas add={position => setAdding({ position })} diagram={diagram} selected={selected} locate={locate} disabled={!result?.diagram}
           view={relations ? view : 'overview'} connect={showRelations} edge={link =>
             link.edit ? showRelations(link.edit) : source(link.ref.fileId, link.ref)}
-          positions={layouts[env.id]} move={(item, position) => {
-            setHistory(h => moveNode(h, env.id, item, position))
+          positions={positions} anchors={anchors} remember={setAnchors} showInactive={showInactive}
+          move={(kind, items, patch) => {
+            setHistory(h => changeLayout(h, env.id, kind, items, patch))
             surface.current?.focus()
           }}
           t={t} visible={mode !== 'code'}/> : <p className="canvas-message">{result ? t.failed : t.evaluating}</p>}
@@ -271,7 +303,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
               setNotice(false)
             }}/>
         </div>
-        {relations && <Relations diagram={relations} t={t} project={draft} env={env} selected={selected}
+        {relations && <Relations diagram={relations} hiddenServices={showInactive ? undefined : inactive} t={t} project={draft} env={env} selected={selected}
           view={view} switchView={setView} initial={relation} edit={setRelation}
           locate={ref => source(ref.fileId, ref)} apply={candidate => {
             const offset = active === cursor?.fileId ? cursor.offset : 0
@@ -316,6 +348,13 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         <AlertTriangle size={15}/>{path && <bdi>{path}{issue.line && `:${issue.line}:${issue.column}`}</bdi>}{t[issue.code]}
       </button> : <span>{!result ? t.evaluating : result.services ?
         t.services + ' · ' + (result.services.join(', ') || t.noServices) : t.failed}</span>}
+      {missing?.map((w, i) => <button key={'dep' + i} className="warning" onClick={() => source(w.ref.fileId, w.ref)}>
+        <AlertTriangle size={15}/>{w.code === 'INACTIVE_DEPENDENCY' ? t.inactiveDependency : t.missingDependency} · {w.service} → {w.target}
+      </button>)}
+      {result?.diagram?.conflicts.map(({ facts, ref }, i) => <button key={'port' + i} className="warning"
+        onClick={() => source(ref.fileId, ref)} title={facts.services.join(', ')}>
+        <AlertTriangle size={15}/>{t.portConflict} · {facts.published}/{facts.protocol}
+      </button>)}
       {cycle && <button className="warning" onClick={() => { setView('overview'); showRelations() }}>
         <AlertTriangle size={15}/>{t.cycle}
       </button>}

@@ -55,10 +55,10 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
 .source-editor .monaco-editor { --vscode-editor-background: var(--bg); --vscode-editorGutter-background: var(--bg) }
 .source-editor .monaco-editor input { margin: 0; border: none; width: auto }
 .source-editor .monaco-editor button { padding: 0 }
-.editor-status { padding: 7px 18px; font-size: 13px; gap: 18px; color: var(--secondary); border-top: 1px solid var(--line) }
+.editor-status { overflow-x: auto; white-space: nowrap; padding: 7px 18px; font-size: 13px; gap: 18px; color: var(--secondary); border-top: 1px solid var(--line) }
 .editor-status span:first-child, .editor-status button:first-child { margin-right: auto }
 .editor-status span:not(:first-child) { flex: none }
-.editor-status button { padding: 0; font-size: inherit; overflow-wrap: anywhere; text-align: left }
+.editor-status button { flex: none; padding: 0; font-size: inherit; overflow-wrap: anywhere; text-align: left }
 .stale {
   position: absolute; top: 12px; left: 12px; background: var(--bg); padding: 6px 12px;
   border-radius: 6px; color: var(--warn); gap: 6px; font-size: 14px; box-shadow: 0 1px 5px #0002;
@@ -105,6 +105,30 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
 .add-service small { display: block; color: var(--secondary); overflow-wrap: anywhere; font-size: 12px; font-weight: 400 }
 .history-tools .add-service span { display: none }
 .empty-diagram { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none }
+.resource.inactive, .relations .inactive { opacity: .68 }
+.resource svg[aria-label] { margin-left: auto; color: var(--secondary) }
+.canvas-tools, .profile-scope { position: relative; font-size: 14px; flex: none }
+.canvas-tools {
+  display: flex; align-items: center; position: absolute; top: 12px; left: 12px; box-shadow: 0 1px 5px #0002;
+  border-radius: 7px; background: var(--bg); padding: 2px;
+}
+.canvas-tools > button { padding: 9px; line-height: 16px; gap: 5px }
+.canvas-tools > span { font-size: 13px; padding: 0 8px; white-space: nowrap; color: var(--secondary) }
+.canvas-tools button[aria-pressed=true], .canvas-tools button[aria-expanded=true],
+.profile-scope button[aria-expanded=true] { background: var(--soft); color: var(--accent); box-shadow: none }
+.tool-menu {
+  position: absolute; z-index: 6; left: 0; top: calc(100% + 6px); width: 222px; max-height: min(280px, 40vh);
+  overflow: auto; overflow-wrap: anywhere; padding: 6px; background: var(--bg); border-radius: 8px;
+  box-shadow: 0 2px 14px #0002; border: 1px solid var(--line);
+}
+.tool-menu label, .tool-menu button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; cursor: pointer }
+.tool-menu button { justify-content: space-between }
+.tool-menu label:last-child { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 11px }
+.tool-menu label:has(:disabled) { color: var(--secondary); cursor: default }
+.tool-menu small, .tool-menu p { color: var(--secondary); flex: none }
+.tool-menu p { padding: 7px 10px }
+.tool-menu input { margin: 0; border-color: var(--line); font-size: 14px }
+.tool-menu input[type=checkbox] { width: auto; accent-color: var(--accent) }
 .resource.inactive { border-style: dashed; color: var(--secondary) }
 .field-options select { margin: 0 0 0 auto; width: auto; max-width: 100% }
 .properties pre { font: 14px/1.6 Consolas, monospace; padding: 12px; background: var(--soft); white-space: pre-wrap }
@@ -150,6 +174,9 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
   .history-tools button { padding: 8px 10px }
   .modes { grid-row: 3; grid-column: 3 }
   .editor-bar select { grid-column: 2 / 4 }
+  .editor-bar:has(.profile-scope) select { grid-column: 2 }
+  .profile-scope { grid-column: 3; grid-row: 2; justify-self: end }
+  .profile-scope .tool-menu { left: auto; right: 0 }
   .properties { padding: 12px 16px }
   .editor-import { grid-column: 3; grid-row: 1; justify-self: end }
   .editor-bar select { width: 100%; min-width: 0; max-width: 220px }
@@ -163,5 +190,5 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
   .tabs button { padding: 9px }
   .editor-status { flex-wrap: wrap }
   .editor-status span:first-child { max-width: 78% }
-  .editor-status button { flex-wrap: wrap; gap: 4px }
+  .editor-status button { white-space: normal; max-width: 100%; flex-wrap: wrap; gap: 4px }
 }

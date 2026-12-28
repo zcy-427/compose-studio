@@ -9,7 +9,9 @@ COPY apps/web/index.html apps/web/tsconfig.json ./
 COPY packages/compose-core/src /packages/compose-core/src
 COPY docs/examples/ /docs/examples/
 COPY apps/web/src src
-RUN npm run build
+# The full verification entry point already ran this lockfile's tsc.
+ARG STUDIO_WEB_CHECKED=false
+RUN if [ "$STUDIO_WEB_CHECKED" = true ]; then npm run bundle; else npm run build; fi
 
 FROM maven:3.9-eclipse-temurin-21 AS api
 WORKDIR /apps/api

@@ -110,8 +110,10 @@ npm run verify
 | `npm run test:core` | 只做[配置引擎](../packages/compose-core/README.md)类型检查和公开接口测试。不需要浏览器或 Docker。 |
 | `npm run check` | 运行引擎检查，再检查实例测试脚本语法、Compose 配置、TypeScript 和 Vite 构建。不启动容器。 |
 | `npm run test:integration` | 仅对已准备好的部署镜像运行实例测试，等同于在 `apps/web` 运行 `npm test`。需预备部署文件中的 Studio、PostgreSQL 镜像及 `nginx:1.27-alpine`。不构建、不拉取，不证明当前源码已通过。 |
-| `npm run verify` | 与 [GitHub CI](../.github/workflows/studio.yml) 相同的完整路径：运行引擎检查和[受控样例规范化对照](../packages/compose-core/tests/compose.config.mjs)，再检查部署配置、补齐缺失的数据库和代理镜像、从当前源码构建临时 Studio 镜像并运行实例测试。 |
+| `npm run verify` | 与 [GitHub CI](../.github/workflows/studio.yml) 共用。先检查 Linux Docker 引擎和前端类型，再运行预检测试、引擎检查和[受控样例规范化对照](../packages/compose-core/tests/compose.config.mjs)。随后检查部署配置、补齐缺失的数据库和代理镜像、构建临时 Studio 镜像并运行实例测试。 |
 
 完整验收已包含前端构建和集成测试，无需依次运行三条命令。构建可能下载依赖，实例启动阶段禁止拉取镜像。测试覆盖数据库迁移、访问边界、断连恢复、目录权限和跨会话偏好，含约一分钟的真实会话过期等待。
+
+预检失败时，先确认 `docker version` 有 Server 且使用 Linux 容器。前端类型错误会显示仓库内文件、行列和 TS 编号；如需完整编译器消息，在本机 `apps/web` 目录执行 `npm exec --no -- tsc --noEmit`。不要公开原始日志。只有完整验收在本机通过类型检查后才让临时镜像直接执行 Vite 打包；默认镜像构建和独立 `--build` 仍检查类型。
 
 每次使用独立的 Compose 项目、随机回环端口、临时目录、虚构凭据和独立卷。测试结束后清理本次实例与卷，完整验收还会移除临时镜像标签，不替换部署镜像。失败时先看输出中的阶段、项目名和错误；清理失败也返回非零退出码。

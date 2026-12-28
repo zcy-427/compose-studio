@@ -8,6 +8,6 @@
     "test:core": "npm test --prefix packages/compose-core",
     "check": "npm run test:core && node --check apps/web/tests/instance.mjs && docker compose -f deploy/compose.yaml config --quiet && npm run build --prefix apps/web",
     "test:integration": "npm test --prefix apps/web",
-    "verify": "npm run test:core && node --test packages/compose-core/tests/compose.config.mjs && npm test --prefix apps/web -- --build"
+    "verify": "npm test --prefix apps/web -- --verify"
   }
 }

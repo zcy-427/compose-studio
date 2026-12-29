@@ -1,5 +1,9 @@
 export const messages = {
   'zh-CN': {
+    exportTitle: '导出', sources: '源文件', effective: '生效配置', download: '下载', downloadWarning: '仍然下载',
+    exportBlocked: '请先核对受保护环境的差异。', cannotEvaluate: '无法生成生效配置。请检查源文和所需变量。',
+    cannotRedact: '无法确保安全脱敏，请先处理源文。', exportWarning: '配置存在错误或未验证项，请核对后再下载。',
+    redactionNotice: '已在下载副本中替换敏感内容或变量派生值，工作稿不变。', redacted: '已脱敏',
     inlineCredential: '疑似明文凭据，请在会话变量中核对', problems: '问题', problemError: '错误', problemWarning: '警告', advice: '建议', unverified: '未验证',
     restoreIgnored: '恢复忽略项', ignore: '忽略此项', level: '级别', allItems: '全部', problemFile: '文件',
     noResults: '没有匹配的问题。', optimizeRules: '调整优化建议', off: '关闭', checkAll: '全量检查',
@@ -90,6 +94,10 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    exportTitle: 'Export', sources: 'Source files', effective: 'Effective config', download: 'Download', downloadWarning: 'Download anyway',
+    exportBlocked: 'Review protected changes first.', cannotEvaluate: 'Cannot generate effective config. Check source and required variables.',
+    cannotRedact: 'Cannot safely redact this source. Review it first.', exportWarning: 'Errors or unverified items remain. Review before downloading.',
+    redactionNotice: 'Sensitive or variable-derived values are replaced only in the download.', redacted: 'Redacted',
     inlineCredential: 'Possible credential. Review session variables.', problems: 'Problems', problemError: 'Error', problemWarning: 'Warning', advice: 'Suggestion', unverified: 'Unverified',
     restoreIgnored: 'Restore ignored', ignore: 'Ignore this suggestion', level: 'Level', allItems: 'All', problemFile: 'File',
     noResults: 'No matching issues.', optimizeRules: 'Tune suggestions', off: 'Off', checkAll: 'Run all checks',

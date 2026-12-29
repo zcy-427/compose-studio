@@ -10,6 +10,7 @@ import { atSource, type Analysis, type Diagram, type Item, type Range, type Conn
 import { Relations } from './Relations'
 import { Properties } from './Properties'
 import { start, snapshot, applyProperty, changeLayout, typeCode, type Layout } from './history'
+import { ExportPanel } from './ExportPanel'
 import { Problems, useProblems } from './Problems'
 import { Variables } from './Variables'
 import { withSession, type Session } from './sessionValues'
@@ -74,6 +75,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const named = useMemo(() => ({ ...working, environments }), [working, environments])
   const [envId, setEnvId] = useState(environments[0].id)
   const env = environments.find(e => e.id === envId)!
+  const [showExport, setShowExport] = useState(false)
   const [showProblems, setShowProblems] = useState(false)
   const diagnostics = useProblems(named, envId, enabled, protection.policies)
   const errors = diagnostics.problems.filter(p => p.level === 'problemError').length
@@ -288,7 +290,9 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
           </button>
         })}
       </div>
-      <div className="editor-import">{importer}</div>
+      <div className="editor-import">
+        {importer}<button aria-label={t.exportTitle} onClick={() => setShowExport(true)}>{t.exportTitle}</button>
+      </div>
     </div>
     <div className="panes" data-mode={mode}>
       {sidebar && <nav className="file-tree">
@@ -351,6 +355,8 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         </div>}
       </div>
     </div>
+    {showExport && <ExportPanel t={t} project={named} env={envId} enabled={enabled} blocked={protection.blocked}
+      close={() => setShowExport(false)} review={() => { setShowExport(false); setShowProtection(true) }}/>}
     {showProblems && <Problems t={t} state={diagnostics} env={envId} project={named}
       close={() => setShowProblems(false)} locate={(id, ref) => {
         setShowProblems(false)

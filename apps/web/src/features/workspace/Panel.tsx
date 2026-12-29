@@ -10,7 +10,7 @@ export function Panel({ title, children, actions, close, t, dismiss }: {
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog ref={ref} aria-label={title} className="studio-panel" onCancel={close}>
+  return <dialog ref={ref} aria-label={title} className="studio-panel" onCancel={e => { e.preventDefault(); close() }}>
     <div className="import-body">
       <h2>{title}</h2>
       {children}

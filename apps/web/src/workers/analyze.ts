@@ -1,4 +1,4 @@
-import { analyzePorts, analyzeTopology, inspectMounts, evaluateEnvironment, type EnvironmentInput, type Value }
+import { sensitiveName, credentialText, analyzePorts, analyzeTopology, inspectMounts, evaluateEnvironment, type EnvironmentInput, type Value }
   from '../../../../packages/compose-core/src/index'
 import type { Analysis, Diagram, FieldRow, Item, Property, Setting } from '../features/workspace/analysis'
 
@@ -105,7 +105,8 @@ export function analyze(input: EnvironmentInput & { profiles?: string[] }): Anal
       const branch = child !== null && typeof child === 'object' && Object.keys(child).length > 0
       rows.push({
         depth: path.length, key: Array.isArray(data) ? '-' : key + ':',
-        value: branch ? '' : JSON.stringify(child), origin: branch ? origin.keyRef ?? origin.ref : origin.ref
+        value: branch ? '' : sensitiveName(key) || origin.bindings.some(b => sensitiveName(b.name)) ||
+          typeof child === 'string' && credentialText(child) ? '••••' : JSON.stringify(child), origin: branch ? origin.keyRef ?? origin.ref : origin.ref
       })
       walk(child, next)
     }

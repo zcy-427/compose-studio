@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Shield, AlertTriangle, Plus, History, Undo2, Redo2, CodeXml, Columns2, FileCode2, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
+import { Braces, Shield, AlertTriangle, Plus, History, Undo2, Redo2, CodeXml, Columns2, FileCode2, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
 import type { Copy } from '../../app/strings'
 import { SourceEditor, type Cursor } from '../source/SourceEditor'
 import type { XYPosition } from '@xyflow/react'
@@ -10,6 +10,8 @@ import { atSource, type Analysis, type Diagram, type Item, type Range, type Conn
 import { Relations } from './Relations'
 import { Properties } from './Properties'
 import { start, snapshot, applyProperty, changeLayout, typeCode, type Layout } from './history'
+import { Variables } from './Variables'
+import { withSession, type Session } from './sessionValues'
 import { defaults, Protection, useProtection } from './Protection'
 import { Refactor } from './Refactor'
 import { replaceFiles } from './history'
@@ -25,7 +27,7 @@ const narrow = () => window.matchMedia('(max-width: 760px)').matches
 
 const none: string[] = []
 
-function useAnalysis(files: Project['files'], environment: Environment, profiles: string[]) {
+function useAnalysis(files: Project['files'], common: Project['common'], environment: Environment, profiles: string[]) {
   const [state, setState] = useState<{
     files: Project['files']; environment: Environment; profiles: string[]; result: Analysis; previous?: Diagram
   }>()
@@ -41,10 +43,10 @@ function useAnalysis(files: Project['files'], environment: Environment, profiles
       job = projectWorker()
       job.onmessage = e => accept(e.data)
       job.onerror = () => accept({ failed: true })
-      job.postMessage({ files: files.filter(f => environment.fileIds.includes(f.id)), environment, profiles })
+      job.postMessage({ common, files: files.filter(f => environment.fileIds.includes(f.id)), environment, profiles })
     }, 120)
     return () => { active = false; window.clearTimeout(timer); job?.terminate() }
-  }, [files, environment, profiles])
+  }, [files, common, environment, profiles])
   if (state?.environment !== environment) return {}
   return { result: state.files === files && state.profiles === profiles ? state.result : undefined, diagram: state.previous }
 }
@@ -61,10 +63,14 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const { project: draft, positions } = snapshot(history)
   const { files } = draft
   const [showProtection, setShowProtection] = useState(false)
-  const protection = useProtection(project, draft)
-  const environments = useMemo(() => draft.environments.map(e =>
-    ({ ...e, name: protection.policies[e.id].name })), [draft.environments, protection.policies])
-  const named = useMemo(() => ({ ...draft, environments }), [draft, environments])
+  const [session, setSession] = useState<Session>({})
+  const [showVariables, setShowVariables] = useState(false)
+  const scopes = useMemo(() => withSession(draft, session).environments, [draft.environments, session])
+  const working = useMemo(() => ({ ...draft, common: session.common, environments: scopes }), [draft, scopes, session])
+  const protection = useProtection(project, working)
+  const environments = useMemo(() => working.environments.map(e =>
+    ({ ...e, name: protection.policies[e.id].name })), [working.environments, protection.policies])
+  const named = useMemo(() => ({ ...working, environments }), [working, environments])
   const [envId, setEnvId] = useState(environments[0].id)
   const env = environments.find(e => e.id === envId)!
   const [active, setActive] = useState(env.fileIds[0])
@@ -78,7 +84,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const surface = useRef<HTMLDivElement>(null)
   const [notice, setNotice] = useState(false)
   const profiles = enabled[envId] ?? none
-  const { result, diagram } = useAnalysis(files, env, profiles)
+  const { result, diagram } = useAnalysis(files, working.common, env, profiles)
   const choices = [...new Set([...(diagram?.graph.services.flatMap(s => s.profiles) ?? []), ...profiles])].sort()
   const inactive = new Set(diagram?.graph.services.filter(s => !s.enabled).map(s => s.name))
   const current = files.find(f => f.id === active)!
@@ -101,7 +107,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     }}>
     <Plus size={17}/><span>{t.addService}<small>{target}</small></span>
   </button>
-  const changed = JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) || !!modified.length || !!Object.keys(positions).length
+  const changed = !!Object.keys(session).length || JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) || !!modified.length || !!Object.keys(positions).length
   useEffect(() => {
     dirty(changed)
     if (!changed) return
@@ -340,6 +346,9 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         </div>}
       </div>
     </div>
+    {showVariables && <Variables t={t} env={env.id} session={session} update={setSession} project={named}
+      locate={ref => { setShowVariables(false); source(ref.fileId, ref) }} close={() => setShowVariables(false)}
+      edit={next => setHistory(h => replaceFiles(h, env.id, next, t.variables, undefined, 'variables'))}/>}
     {showProtection && <Protection state={protection} t={t} close={() => setShowProtection(false)}
       discard={next => setHistory(h => replaceFiles(h, env.id, next, t.discardChanges, undefined, 'discardChanges'))}/>}
     {group && result?.diagram && <Refactor project={named} env={env} initial={group} t={t} diagram={result.diagram}
@@ -381,6 +390,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       </button>}
       {stale && mode === 'code' && <span className="warning">{t.stale}</span>}
       {cursor?.fileId === active && !visibleMerged && !properties && !relations && <span aria-label={t.location}>{cursor.line}:{cursor.column}</span>}
+      <button aria-label={t.variables} onClick={() => setShowVariables(true)}><Braces size={15}/>{t.variables}</button>
       <span>{notice ? t.temporaryEdit : t.temporary}</span>
     </div>
   </div>

@@ -213,3 +213,12 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
   .canvas-tools { max-width: calc(100% - 24px); flex-wrap: wrap }
   .canvas-tools > button { padding: 7px }
 }
+
+.var-table { overflow: auto; max-height: 44vh }
+.var-table table { width: 100%; border-collapse: collapse; margin: 0 }
+.var-table th, .var-table td { min-width: 145px; padding: 8px 6px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line) }
+.var-table small { display: block; color: var(--secondary); margin-top: 4px; font-weight: 400 }
+.var-table button { color: var(--accent); font-size: 13px; padding: 2px 0 }
+.var-table .panel-row { gap: 6px }
+.var-table thead th { position: sticky; top: 0; background: var(--bg) }
+.studio-panel:has(.var-table) { width: min(850px, 96vw) }

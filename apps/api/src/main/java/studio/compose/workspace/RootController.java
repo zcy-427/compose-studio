@@ -48,6 +48,12 @@ class RootController {
                 end < mounts.size() ? end : null);
     }
 
+    record Location(Root root, Path path) {}
+
+    List<Location> locations() {
+        return mounts.stream().map(m -> new Location(inspect(m), Path.of("/workspace", m.key()))).toList();
+    }
+
     private Root inspect(Mount mount) {
         UUID id = db.sql("SELECT id FROM workspace_roots WHERE mount_key = ?")
                 .param(mount.key()).query(UUID.class).single();

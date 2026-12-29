@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Layers, LogOut, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { messages } from './app/strings'
-import { Directories } from './features/workspace/Directories'
 import { Workspace as WorkspaceView } from './features/workspace/Workspace'
 import { PreferencesPanel } from './features/settings/Preferences'
 import { request, loadWorkspace, type Failure, type Session, type Settings, type Preferences, type Workspace } from './storage/api'
@@ -134,7 +133,7 @@ function App() {
         <button disabled={busy} className="primary">{t.unlock}</button>
       </form> : !workspace && <p role="status">{t.loading}</p>}
       {workspace && prefs && <WorkspaceView t={t} paused={!!problem} dark={prefs.theme === 'dark'} home={!inside} setInside={setInside}
-        directories={<Directories roots={workspace.roots} t={t} refresh={refresh} busy={busy}/>}
+        roots={workspace.roots} session={workspace.session} refresh={refresh} busy={busy}
         preferences={expanded && <PreferencesPanel t={t} prefs={prefs} change={change} busy={busy} saving={saving}/>}/>}
     </main>
   </>

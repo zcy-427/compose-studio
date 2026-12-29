@@ -31,7 +31,8 @@ export function ImportDialog({ draft, t, cancel, open }: {
   return <dialog ref={dialog} aria-labelledby="order-title" onCancel={cancel}>
     <div className="import-body">
       <h2 id="order-title">{t.configure}</h2>
-      <p>{t.order}</p>
+      {draft.mount && <bdi>{[draft.mount.rootName, draft.mount.relativePath].filter(Boolean).join(' / ')}</bdi>}
+      <p>{draft.mount ? t.mountHint : t.order}</p>
       {groups.map((group, index) => {
         const { id, name, fileIds } = group
         const available = draft.files.filter(f => !fileIds.includes(f.id))
@@ -84,7 +85,7 @@ export function ImportDialog({ draft, t, cancel, open }: {
       <button onClick={cancel}>{t.cancel}</button>
       <button className="primary" disabled={!!error} onClick={() => open({
         ...draft, environments: groups.map(e => ({ ...e, name: e.name.trim() }))
-      })}>{t.confirm}</button>
+      })}>{draft.mount ? t.inspectProject : t.confirm}</button>
     </footer>
   </dialog>
 }

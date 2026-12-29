@@ -14,7 +14,7 @@ Object.assign(self, { MonacoEnvironment: { getWorker: () => new EditorWorker() }
 
 export type Cursor = { fileId: string; line: number; column: number; offset: number }
 type Props = {
-  file: Project['files'][number]; dark: boolean; jump?: Range; focus: boolean
+  readOnly: boolean; file: Project['files'][number]; dark: boolean; jump?: Range; focus: boolean
   change: (id: string, text: string, before: Range, after: Range) => void; select: (cursor: Cursor) => void
 }
 
@@ -45,6 +45,7 @@ export function SourceEditor(props: Props) {
 
   useLayoutEffect(() => {
     const view = editor.create(host.current!, {
+      readOnly: props.readOnly, domReadOnly: props.readOnly,
       model: null, automaticLayout: true, minimap: { enabled: false }, fontSize: 14, lineHeight: 23,
       lineNumbersMinChars: 3, scrollBeyondLastLine: false, padding: { top: 12 },
       tabSize: 2, detectIndentation: false, folding: false, glyphMargin: false,

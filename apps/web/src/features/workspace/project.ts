@@ -7,7 +7,9 @@ import type { Settings } from './bundle'
 import type { Session } from './sessionValues'
 
 export type Environment = { variables?: VariableScope; id: string; name: string; fileIds: string[] }
+export type Mount = { id: string; rootId: string; relativePath: string; mode: 'RO' | 'RW'; rootName: string }
 export type Project = {
+  mount?: Mount
   common?: VariableScope; name: string; files: SourceFile[]; environments: Environment[]
   restored?: Settings & { session: Session }
 }
@@ -17,7 +19,7 @@ export type PreviewRequest = {
 }
 
 export type ImportError = {
-  reason: 'invalidBundle' | 'bundleVersion' | 'fileCount' | 'fileSize' | 'totalSize' | 'format' | 'duplicate' | 'encoding' | 'readFailed'
+  reason: 'mountError' | 'invalidBundle' | 'bundleVersion' | 'fileCount' | 'fileSize' | 'totalSize' | 'format' | 'duplicate' | 'encoding' | 'readFailed'
     | 'YAML_ALIAS_LIMIT' | 'YAML_DEPTH_LIMIT' | 'YAML_MULTIPLE_DOCUMENTS' | 'YAML_SIZE_LIMIT'
   path?: string
 }

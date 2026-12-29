@@ -5,6 +5,25 @@
 .workspace-title h1 { margin: 0; outline: none }
 .workspace-title > div, .workspace-main { min-width: 0; overflow-wrap: anywhere }
 .workspace-main { flex: 1 }
+.mounted { margin-bottom: 34px }
+.mounted .row { flex-wrap: wrap }
+.mounted label { max-width: 100%; width: 320px; display: flex; align-items: center; gap: 8px; color: var(--secondary);
+  background: var(--soft); border-radius: 6px; padding-left: 12px }
+.mounted input { min-width: 0; margin: 0; border: none; padding-left: 0; font-size: 14px; color: var(--ink) }
+.mounted > p { padding: 20px 0 }
+.mount-entry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 130px;
+  gap: 18px; padding: 15px 4px; border-bottom: 1px solid var(--line); align-items: center }
+.mount-entry > div:first-child > bdi { font-weight: 600; font-size: 16px }
+.mount-entry p, .mount-files time, .mount-readonly { font-size: 14px; color: var(--secondary) }
+.mount-readonly { white-space: nowrap }
+.mount-entry button { justify-self: end; color: var(--accent); margin-right: -8px }
+.mount-files bdi { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+@media (max-width: 720px) {
+  .mount-entry { grid-template-columns: minmax(0, 1fr) auto; gap: 3px }
+  .mount-files { grid-column: 1 / -1; font-size: 14px }
+  .mount-files time { display: none }
+  .mount-entry button { grid-column: 2; grid-row: 1 }
+}
 .workspace-actions { flex-wrap: wrap }
 .workspace-actions button { justify-content: center }
 .workspace-actions button:not(.primary) svg, .resume { color: var(--accent) }

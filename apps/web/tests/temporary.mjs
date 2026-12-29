@@ -176,6 +176,8 @@ export async function temporary(page) {
     assert.deepEqual(unexpected, [])
     assert.deepEqual(exceptions, [], 'uncaught exceptions in the workbench')
   } catch (error) {
+    const line = error.stack?.match(/temporary\.mjs:(\d+)/)?.[1]
+    if (line) console.error('Workbench scenario: temporary.mjs line ' + line)
     await capture(page, 'editor-failure')
     throw error
   }
@@ -586,21 +588,30 @@ async function relations(page, checkSource) {
   await web.hover()
   // A target handle accepts the pointer only after drag activation.
   const start = await page.getByLabel('添加关系 web', { exact: true }).boundingBox()
-  const end = await page.getByLabel('依赖服务 api', { exact: true }).boundingBox()
+  const target = page.getByLabel('依赖服务 api', { exact: true })
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
   await page.mouse.down()
-  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 14 })
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height + 10, { steps: 4 })
+  await target.hover()
+  await page.locator('.react-flow__handle.connectingto.valid').waitFor()
   await page.mouse.up()
   await page.locator('.view-line').filter({ hasText: 'depends_on' }).waitFor()
-  const edge = page.locator('.react-flow__edge-interaction')
-  // A freshly rendered path may not yet have a hit area. Vertical SVG
-  // paths have zero bounding width; verify the actual stroke at its midpoint.
-  const center = await (await page.waitForFunction(path => {
-    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM())
-    const hit = document.elementFromPoint(point.x, point.y)
-    return hit === path && { x: point.x, y: point.y }
-  }, await edge.elementHandle())).jsonValue()
-  await page.mouse.click(center.x, center.y)
+  // React Flow can replace the initial SVG during measurement. Click an
+  // exposed part of the rendered edge, not a stale path or an overlapping node.
+  const center = await (await page.waitForFunction(() => {
+    const path = document.querySelector('.react-flow__edge-interaction')
+    if (!path?.getTotalLength()) return false
+    for (const at of [0.5, 0.35, 0.65]) {
+      const p = path.getPointAtLength(path.getTotalLength() * at).matrixTransform(path.getScreenCTM())
+      const hit = document.elementFromPoint(p.x, p.y)
+      if (hit?.closest('.react-flow__edge') === path.closest('.react-flow__edge')) return { x: p.x, y: p.y }
+    }
+    return false
+  }).catch(() => { throw Error('dependency edge has no clickable stroke') })).jsonValue()
+  await page.mouse.move(center.x, center.y)
+  await page.locator('.react-flow__edge:hover').waitFor({ state: 'attached' })
+  await page.mouse.down()
+  await page.mouse.up()
   assert.equal(await panel.getByRole('combobox', { name: '启动条件' }).inputValue(), 'service_started')
   await click(panel, '取消')
   await open()
@@ -819,10 +830,14 @@ volumes:
   await click(page, '适应视口')
   // fitView resolves asynchronously. Measure the box in the fitted viewport,
   // never in the intermediate search viewport (which may include the volume).
-  await page.waitForFunction(({ el, before }) => {
-    const now = el.getBoundingClientRect()
-    return ['x', 'y', 'width'].every(key => Math.abs(now[key] - before[key]) < 1)
-  }, { el: await web.elementHandle(), before: beforePan })
+  await page.waitForFunction(bounds => {
+    const nodes = document.querySelectorAll('.diagram .resource')
+    return nodes.length === 4 && [...nodes].every(el => {
+      const box = el.getBoundingClientRect()
+      return box.left >= bounds.x && box.right <= bounds.x + bounds.width &&
+        box.top >= bounds.y + 6 && box.bottom <= bounds.y + bounds.height
+    })
+  }, bounds).catch(() => { throw Error('viewport not fitted after search') })
   await click(page, '框选')
   const start = await web.boundingBox(), end = await db.boundingBox()
   await page.mouse.move(bounds.x + bounds.width - 72, start.y - 6)

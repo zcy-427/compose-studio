@@ -165,6 +165,7 @@ export async function temporary(page) {
     unexpected.length = 0
     await serviceEditor(page, checkSource)
     await relations(page, checkSource)
+    await layoutAndProfiles(page, checkSource)
     assert.deepEqual(unexpected, [])
     assert.deepEqual(exceptions, [], 'uncaught exceptions in the workbench')
   } catch (error) {
@@ -448,6 +449,8 @@ async function serviceEditor(page, checkSource) {
   await capture(page, '16-create-service')
   await page.keyboard.press('Enter')
   await service('api').waitFor()
+  const tools = await button(page, '重排布局').boundingBox()
+  assert.ok((await service('api').boundingBox()).y > tools.y + tools.height, 'first service clears toolbar')
   const first = 'services:\n  api:\n    image: "demo:v1"\n'
   await checkSource(first)
   await click(page, '撤销')
@@ -512,6 +515,10 @@ async function serviceEditor(page, checkSource) {
   await setting('profiles')
   await fields.getByLabel('Profiles').fill('dev, tools')
   await apply()
+  assert.ok(!await service('worker').isVisible())
+  await click(page, '启用范围')
+  await page.getByLabel('显示未启用的服务').click()
+  await click(page, '启用范围')
   await service('worker').getByText('未启用').waitFor()
   await click(page, '合并结果')
   await merged.waitFor()
@@ -667,4 +674,151 @@ async function relations(page, checkSource) {
   await page.locator('.tabs button').first().click()
   await checkSource(cycle)
   assert.ok(await button(page, '撤销').isDisabled())
+}
+
+async function layoutAndProfiles(page, checkSource) {
+  const source = `services:
+  web:
+    image: example
+    depends_on: [api]
+    ports: ["127.0.0.1:8040:80"]
+    networks: [front]
+  api:
+    image: demo
+    profiles: [tools]
+    ports: ["127.0.0.1:8040:81"]
+    networks: [front, back]
+  db:
+    image: store
+    networks: [back]
+networks:
+  front: {}
+  back: {}
+`
+  const web = button(page, '服务 web'), api = button(page, '服务 api'), db = button(page, '服务 db')
+  const env = page.getByRole('combobox', { name: '环境', exact: true })
+  const conflict = button(page, '端口冲突 · 8040/tcp')
+  const missing = button(page, '必要依赖未启用 · web → api')
+  const layout = async name => {
+    await click(page, '重排布局')
+    await click(page, name)
+    await button(page, '重排布局').waitFor()
+  }
+  // Measure rendered world coordinates independently of zoom and panning.
+  const point = node => node.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    const view = el.closest('.react-flow__viewport').getBoundingClientRect()
+    const scale = box.width / el.offsetWidth
+    return [Math.round((box.x - view.x) / scale), Math.round((box.y - view.y) / scale)]
+  })
+  await pick(page, [yaml('compose.yaml', source), yaml('compose.dev.yaml', 'services: {db: {image: local}}'),
+    yaml('compose.prod.yaml', 'services: {db: {image: prod}}')])
+  await click(page.getByRole('dialog'), '确认导入')
+  await missing.waitFor()
+  await checkSource(source)
+  await web.waitFor()
+  assert.ok(!await api.isVisible() && !await conflict.isVisible())
+  await missing.click()
+  await show(page, '4:18')
+  await click(page, '启用范围')
+  await page.getByLabel('显示未启用的服务').click()
+  await api.getByText('未启用').waitFor()
+  const tools = page.getByRole('checkbox', { name: 'tools' })
+  await tools.click()
+  await conflict.waitFor()
+  await api.getByText('demo').waitFor()
+  assert.ok(!await missing.isVisible())
+  await click(page, '启用范围')
+  await click(page, '关系')
+  await show(page, 'service_started')
+  await click(page, '网络拓扑')
+  await layout('按网络分组')
+  const grouped = await point(db)
+  assert.ok(grouped[1] > (await point(api))[1])
+  assert.ok((await point(button(page, '网络 back')))[0] > grouped[0])
+  await click(page, '启用范围')
+  await capture(page, '25-profiles')
+  await click(page, '启用范围')
+  await click(page, '编排')
+  assert.deepEqual(await point(db), grouped)
+  await env.selectOption({ label: '生产' })
+  await db.getByText('prod').waitFor()
+  await missing.waitFor()
+  assert.deepEqual(await point(db), grouped)
+  await env.selectOption({ label: '开发' })
+  await db.getByText('local').waitFor()
+  await conflict.waitFor()
+  assert.deepEqual(await point(db), grouped)
+  await click(page, '启用范围')
+  await tools.click()
+  await missing.waitFor()
+  assert.ok(!await conflict.isVisible())
+  await click(page, '启用范围')
+  await click(page, '关系')
+  await show(page, '暂无关系')
+  await page.locator('.tabs button').first().click()
+  await checkSource(source)
+  await click(page, '撤销')
+  assert.ok(await button(page, '撤销').isDisabled(), 'only the explicit arrangement entered history')
+  await checkSource(source)
+
+  const chain = `services:
+  web: {image: demo, depends_on: [api]}
+  api: {image: app, depends_on: [db]}
+  db: {image: store, volumes: ["data:/storage"]}
+volumes:
+  data: {}
+`
+  await pick(page, yaml('layout.yaml', chain))
+  const data = button(page, '命名卷 data')
+  await data.waitFor()
+  const nodes = [web, api, db, data]
+  const points = () => Promise.all(nodes.map(point))
+  const initial = await points()
+  const bounds = await page.getByRole('region', { name: '画布', exact: true }).boundingBox()
+  for (const node of nodes) {
+    const b = await node.boundingBox()
+    assert.ok(b.x >= bounds.x && b.y >= bounds.y && b.x + b.width <= bounds.x + bounds.width &&
+      b.y + b.height <= bounds.y + bounds.height, 'initial fit')
+  }
+  const beforePan = await web.boundingBox()
+  await page.mouse.move(bounds.x + 40, bounds.y + 170)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + 104, bounds.y + 170, { steps: 10 })
+  await page.mouse.up()
+  assert.ok((await web.boundingBox()).x > beforePan.x + 50, 'panning moves the viewport')
+  assert.deepEqual(await points(), initial)
+  assert.ok(await button(page, '撤销').isDisabled())
+  await click(page, '搜索节点')
+  const search = page.getByRole('searchbox', { name: '搜索节点' })
+  await search.fill('we')
+  await search.press('Enter')
+  assert.equal(await web.getAttribute('aria-pressed'), 'true')
+  await click(page, '锁定节点')
+  await web.getByLabel('已锁定').waitFor()
+  await click(page, '适应视口')
+  await click(page, '框选')
+  const start = await web.boundingBox(), end = await db.boundingBox()
+  await page.mouse.move(bounds.x + bounds.width - 72, start.y - 6)
+  await page.mouse.down()
+  await page.mouse.move(end.x - 12, end.y + end.height + 9, { steps: 20 })
+  await page.mouse.up()
+  await show(page, '已选 3')
+  await layout('横向布局')
+  const horizontal = await points()
+  assert.deepEqual(horizontal[0], initial[0], 'locked inside selection')
+  assert.deepEqual(horizontal[3], initial[3], 'outside selection')
+  assert.ok(horizontal[2][0] > horizontal[1][0] && horizontal[2][1] === horizontal[1][1])
+  await click(page, '适应视口')
+  await capture(page, '26-selection')
+  await click(page, '撤销')
+  assert.deepEqual(await points(), initial)
+  await click(page, '重做')
+  assert.deepEqual(await points(), horizontal)
+  await layout('纵向布局')
+  const vertical = await points()
+  assert.ok(vertical[2][1] > vertical[1][1])
+  assert.deepEqual(vertical[0], initial[0])
+  assert.deepEqual(vertical[3], initial[3])
+  await checkSource(chain)
 }

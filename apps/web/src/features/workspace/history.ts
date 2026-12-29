@@ -2,17 +2,18 @@ import type { XYPosition } from '@xyflow/react'
 import type { Candidate, Item, Range } from './analysis'
 import type { Project } from './project'
 
-export type Layout = Record<string, XYPosition>
-type Snapshot = { project: Project; layouts: Record<string, Layout> }
+export type Layout = Record<string, XYPosition & { locked?: boolean }>
+export type LayoutAction = 'moveNode' | 'arrange' | 'lockNodes' | 'unlockNodes'
+type Snapshot = { project: Project; positions: Layout }
 type Step = {
-  kind: 'editRelation' | 'createService' | 'typeCode' | 'moveNode' | 'editProperty' | 'createLayer'
+  kind: 'editRelation' | 'createService' | 'typeCode' | LayoutAction | 'editProperty' | 'createLayer'
   name: string; env: string; affected: string[]
   before: Range; after: Range; state: Snapshot; time?: number
 }
 export type Timeline = { initial: Snapshot; steps: Step[]; index: number }
 
 export function start(project: Project): Timeline {
-  return { initial: { project, layouts: {} }, steps: [], index: 0 }
+  return { initial: { project, positions: {} }, steps: [], index: 0 }
 }
 
 export function snapshot(history: Timeline, index = history.index) {
@@ -55,27 +56,28 @@ export function applyProperty(history: Timeline, env: string, before: Range, edi
   const files = create ? [...project.files, file] : project.files.map(f => f.id === file.id ? file : f)
   const environments = create ? project.environments.map(e => e.id === env ?
     { ...e, fileIds: [...e.fileIds, file.id] } : e) : project.environments
-  let layouts = state.layouts
+  let positions = state.positions
   if (node) {
-    const layout = { ...layouts[env] }
+    const layout = { ...positions }
     const old = 'service:' + node.previous
     const point = node.previous ? layout[old] : node.position
     if (point) {
       if (node.previous) delete layout[old]
       layout['service:' + node.name] = point
-      layouts = { ...layouts, [env]: layout }
+      positions = layout
     }
   }
   const add = node && !node.previous
   return append(history, { kind: relation ? 'editRelation' : add ? 'createService' : create ? 'createLayer' : 'editProperty',
     name: add ? node.name + ' · ' + file.path : file.path, env, before, after, affected,
-    state: { layouts, project: { ...project, files, environments } } })
+    state: { positions, project: { ...project, files, environments } } })
 }
 
-export function moveNode(history: Timeline, env: string, item: Item, position: XYPosition) {
+export function changeLayout(history: Timeline, env: string, kind: LayoutAction, items: Item[], patch: Layout) {
   const state = snapshot(history)
-  const point = item.origins.at(-1)!.key
-  const layouts = { ...state.layouts, [env]: { ...state.layouts[env], [item.id]: position } }
-  return append(history, { kind: 'moveNode', name: item.name, env, affected: [env],
-    before: point, after: point, state: { ...state, layouts } })
+  const point = items[0].origins.at(-1)!.key
+  const positions = { ...state.positions, ...patch }
+  const name = items.map(n => n.name).join(', ')
+  return append(history, { kind, name, env, affected: [env], before: point, after: point,
+    state: { ...state, positions } })
 }

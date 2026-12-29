@@ -3,20 +3,26 @@ import base from '../../../../../docs/examples/compose.yaml?raw'
 import dev from '../../../../../docs/examples/compose.dev.yaml?raw'
 import prod from '../../../../../docs/examples/compose.prod.yaml?raw'
 import type { Copy } from '../../app/strings'
+import type { Settings } from './bundle'
+import type { Session } from './sessionValues'
 
 export type Environment = { variables?: VariableScope; id: string; name: string; fileIds: string[] }
-export type Project = { common?: VariableScope; name: string; files: SourceFile[]; environments: Environment[] }
+export type Project = {
+  common?: VariableScope; name: string; files: SourceFile[]; environments: Environment[]
+  restored?: Settings & { session: Session }
+}
 
 export type PreviewRequest = {
   project: Project; environmentId: string; edit: ScalarEdit | ServiceEdit | RelationEdit; overlay?: Pick<SourceFile, 'id' | 'path'>
 }
 
 export type ImportError = {
-  reason: 'fileCount' | 'fileSize' | 'totalSize' | 'format' | 'duplicate' | 'encoding' | 'readFailed'
+  reason: 'invalidBundle' | 'bundleVersion' | 'fileCount' | 'fileSize' | 'totalSize' | 'format' | 'duplicate' | 'encoding' | 'readFailed'
     | 'YAML_ALIAS_LIMIT' | 'YAML_DEPTH_LIMIT' | 'YAML_MULTIPLE_DOCUMENTS' | 'YAML_SIZE_LIMIT'
   path?: string
 }
-export type ImportResult = { files: SourceFile[] } | ImportError
+export type YamlResult = { files: SourceFile[] } | ImportError
+export type ImportResult = YamlResult | { bundle: Project }
 export const projectWorker = () => new Worker(new URL('../../workers/project.worker.ts', import.meta.url), { type: 'module' })
 
 export function sample(t: Copy): Project {

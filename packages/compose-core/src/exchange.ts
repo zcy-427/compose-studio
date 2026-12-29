@@ -12,7 +12,7 @@ const inline = /(?:password|passwd|secret|token|api[_-]?key|authorization|privat
 const suspect = (v: string) => credentialText(v) || inline.test(v)
 const secretBlock = /-----BEGIN [\w ]*PRIVATE KEY-----/
 const direct = /^\$(?:\w+|\{\w+(?::?\?[^}]*)?\})$/
-const hostPath = /^(?:[a-z]:[/\\]|[/\\])|(?:^|\s)(?:\/(?:Users|home|mnt|srv|opt|var|etc|root|tmp)\/|[a-z]:[/\\])/i
+const hostPath = /(?:^|[\s="',[(]|:-)(?:[a-z]:[/\\]|[/\\])/i
 
 // Redact in a separate copy. With invalid syntax there is no trustworthy
 // mapping from an apparent key to its complete (possibly multiline) value.
@@ -28,7 +28,8 @@ export function safeSource(file: SourceFile, portable = false): Output | undefin
   for (const [node, ref] of refs) {
     if (!values.has(ref)) continue
     const path = ref.pathSegments
-    if (ref.kind === 'alias' && (portable || path.some(k => typeof k === 'string' && k !== 'secrets' && sensitiveName(k)))) return
+    if (ref.kind === 'alias' && path.some(k => typeof k === 'string' && k !== 'secrets' && sensitiveName(k))) return
+    if (portable && path.some(k => typeof k === 'string' && hostPath.test(k))) return
     const last = path.at(-1)
     if (isScalar(node) && typeof last === 'number' && /^--?(?:password|token|secret|api[-_]key)$/i.test(String(node.value))) {
       const next = index.get(JSON.stringify([...path.slice(0, -1), last + 1]))
@@ -58,7 +59,7 @@ export function safeSource(file: SourceFile, portable = false): Output | undefin
     if (node.tag) return
     const suffix = body.match(/(?:\r\n?|\n)$/)?.[0] ?? ''
     const replacement = location && mount && typeof path.at(-1) === 'number' ?
-      text.replace(/^.*?:(?=\/)/, './redacted:') : (prefix ?? '') + placeholder
+      text.replace(/^.+:(\/[^:]+(?::r[ow])?)$/, './redacted:$1') : (prefix ?? '') + placeholder
     if (location && replacement === text) return
     if (text.length >= 5 && !text.includes('$')) secrets.add(text.slice(prefix?.length ?? 0))
     edits.push({ start: ref.start, end: ref.end, replacement: JSON.stringify(replacement) + suffix })

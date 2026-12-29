@@ -5,6 +5,8 @@ import type { Mode, Request, Result } from '../../workers/export.worker'
 import type { Copy } from '../../app/strings'
 import { Panel } from './Panel'
 import { download } from './sessionValues'
+import type { Settings } from './bundle'
+import type { Layout } from './history'
 import type { Project } from './project'
 
 export function archive(files: Output[]) {
@@ -13,15 +15,16 @@ export function archive(files: Output[]) {
   return new Blob([new Uint8Array(bytes)], { type: 'application/zip' })
 }
 
-export function ExportPanel({ t, project, env, enabled, blocked, close, review }: {
-  t: Copy; project: Project; env: string; enabled: Record<string, string[]>; blocked: boolean
+export function ExportPanel({ t, project, env, enabled, policies, rules, positions, anchors, blocked, close, review }: Omit<Settings, 'layout'> & {
+  t: Copy; project: Project; env: string; positions: Layout; anchors: Layout; blocked: boolean
   close: () => void; review: () => void
 }) {
   const [mode, setMode] = useState<Mode>('source')
   const [target, setTarget] = useState(env)
   const [answer, setAnswer] = useState<{ request: Request; result: Result }>()
-  const request = useMemo(() => ({ mode, project, env: target, profiles: enabled[target] ?? [] }),
-    [mode, project, target, enabled])
+  const request = useMemo(() => ({ mode, project, env: target,
+    settings: { enabled, policies, rules, layout: { ...anchors, ...positions } }
+  }), [mode, project, target, enabled, policies, rules, anchors, positions])
   useEffect(() => {
     if (blocked) return
     const job = new Worker(new URL('../../workers/export.worker.ts', import.meta.url), { type: 'module' })
@@ -35,7 +38,7 @@ export function ExportPanel({ t, project, env, enabled, blocked, close, review }
   function save() {
     if (!files || blocked) return
     if (files.length === 1) download(files[0].path, new Blob([files[0].text], { type: 'application/yaml' }))
-    else download('compose-sources.zip', archive(files))
+    else download(mode === 'bundle' ? 'compose-studio.zip' : 'compose-sources.zip', archive(files))
     close()
   }
   return <Panel title={t.exportTitle} close={close} t={t} actions={blocked ?
@@ -44,6 +47,7 @@ export function ExportPanel({ t, project, env, enabled, blocked, close, review }
     <div className="panel-row">
       <button aria-pressed={mode === 'source'} onClick={() => setMode('source')}>{t.sources}</button>
       <button aria-pressed={mode === 'effective'} onClick={() => setMode('effective')}>{t.effective}</button>
+      <button aria-pressed={mode === 'bundle'} onClick={() => setMode('bundle')}>{t.bundle}</button>
       {mode === 'effective' && <select aria-label={t.environment} value={target} onChange={e => setTarget(e.target.value)}>
         {project.environments.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
       </select>}
@@ -52,6 +56,7 @@ export function ExportPanel({ t, project, env, enabled, blocked, close, review }
       result.error ? <p className="warning">{t[result.error]}</p> : <>
         {result.warning && <p className="warning">{t.exportWarning}</p>}
         {files?.some(f => f.redacted) && <p>{t.redactionNotice}</p>}
+        {mode === 'bundle' && <p>{t.bundleNotice}</p>}
         {files?.map(f => <div key={f.path} className="entries">
           <h3>{f.path}{f.redacted && ' · ' + t.redacted}</h3>
           <pre>{f.text}</pre>

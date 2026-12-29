@@ -59,3 +59,14 @@ test('列表转映射不泄漏被插值的键名', () => {
   assert.doesNotMatch(result.files[0].text, /fixture-value-38/)
   assert.match(result.files[0].text, /redacted/)
 })
+
+test('项目包替换绝对宿主目录，保留容器目标、只读标志与原始配置', () => {
+  const source = 'services: {app: {image: demo, volumes: ["/srv/example:/data:ro", "C:/demo/path:/files", "shared:/work"], build: /custom/example}} # dir=/custom/private'
+  const file = input(source).files[0]
+  const copy = safeSource(file, true)
+  assert.doesNotMatch(copy.text, /srv|C:\/|custom/)
+  assert.match(copy.text, /redacted:\/data:ro/)
+  assert.match(copy.text, /redacted:\/files/)
+  assert.match(copy.text, /shared:\/work/)
+  assert.equal(file.text, source)
+})

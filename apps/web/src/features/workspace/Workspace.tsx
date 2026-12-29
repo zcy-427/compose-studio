@@ -42,6 +42,7 @@ export function Workspace({ t, directories, preferences, paused, dark, home, set
     job.onmessage = ({ data }: MessageEvent<ImportResult>) => {
       setSelection(undefined)
       if ('reason' in data) return setError(data)
+      if ('bundle' in data) return open(data.bundle)
       const next = propose(data.files, t)
       if (next.files.length === 1) open(next)
       else setDraft(next)
@@ -83,7 +84,7 @@ export function Workspace({ t, directories, preferences, paused, dark, home, set
     <button className="primary" disabled={!!selection} onClick={() => picker.current!.click()}>
       <FolderOpen size={17}/>{selection ? t.reading : t.importFiles}
     </button>
-    <input hidden type="file" multiple accept=".yaml,.yml" ref={picker} onChange={e => {
+    <input hidden type="file" multiple accept=".yaml,.yml,.zip" ref={picker} onChange={e => {
       const picked = Array.from(e.target.files ?? [])
       e.target.value = ''
       if (picked.length) setSelection(picked)

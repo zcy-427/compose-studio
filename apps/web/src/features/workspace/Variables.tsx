@@ -42,7 +42,7 @@ export function Variables({ t, env, project, session, update, close, locate, edi
   }, [pending, proposal])
   const columns = [{ id: 'common', name: t.common }, ...project.environments]
   const keys = [...new Set([...bindings.map(b => b.name), ...Object.values(session).flatMap(s =>
-    [...Object.keys(s.file ?? {}), ...Object.keys(s.manual ?? {})])])].sort()
+    [...(s.keys ?? []), ...Object.keys(s.file ?? {}), ...Object.keys(s.manual ?? {})])])].sort()
   const secret = (key: string) => !validKey(key) || sensitiveName(key) || bindings.some(b => b.name === key && b.sensitive) ||
     Object.values(session).some(s => credentialText(s.manual?.[key] ?? '') || credentialText(s.file?.[key] ?? ''))
   const get = (id: string, key: string) => {

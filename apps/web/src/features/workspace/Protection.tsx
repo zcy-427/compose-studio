@@ -8,6 +8,7 @@ export type Policy = { name: string; protected: boolean; preset: 'development' |
 export type Policies = Record<string, Policy>
 const production = (s: string) => /生产|正式|(?:^|[\s._-])(?:prod(?:uction)?|live)(?:$|[\s._-])/i.test(s)
 export function defaults(project: Project): Policies {
+  if (project.restored) return project.restored.policies
   return Object.fromEntries(project.environments.map(e => [e.id, {
     name: e.name, protected: false, preset: production(e.name) ? 'production' : 'development'
   }]))

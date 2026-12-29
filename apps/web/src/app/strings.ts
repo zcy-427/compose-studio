@@ -1,5 +1,7 @@
 export const messages = {
   'zh-CN': {
+    bundle: '项目包', bundleNotice: '重开后保留环境、检查策略与布局。变量只记来源和名称，需要重新提供值。',
+    invalidBundle: '项目包无效，请检查文件路径、重复项或清单引用。当前项目未改变。', bundleVersion: '项目包版本过新，请使用兼容版本打开。当前项目未改变。',
     exportTitle: '导出', sources: '源文件', effective: '生效配置', download: '下载', downloadWarning: '仍然下载',
     exportBlocked: '请先核对受保护环境的差异。', cannotEvaluate: '无法生成生效配置。请检查源文和所需变量。',
     cannotRedact: '无法确保安全脱敏，请先处理源文。', exportWarning: '配置存在错误或未验证项，请核对后再下载。',
@@ -60,7 +62,7 @@ export const messages = {
     stale: '画布已过期，修复后更新', zoomIn: '放大', zoomOut: '缩小', fit: '适应视口',
     replace: '当前项目有未保存的修改。放弃修改并打开另一个项目？', changed: '已修改',
     toCanvas: '返回画布', location: '光标位置', locateProblem: '定位问题', temporaryEdit: '修改仅保留在本次会话中。',
-    create: '空白新建', example: '打开示例', importFiles: '导入配置', drop: '松开导入 YAML 文件',
+    create: '空白新建', example: '打开示例', importFiles: '导入配置', drop: '松开导入 YAML 文件或项目包',
     reading: '正在读取文件…', untitled: '未命名项目', exampleName: '多环境示例', imported: '导入的项目',
     defaultEnv: '默认', development: '开发', production: '生产', environment: '环境', newEnv: '新建环境',
     configure: '确认文件组合', order: '每个环境按列表从上到下合并。移出组合不会删除文件。',
@@ -68,7 +70,7 @@ export const messages = {
     moveUp: '上移', moveDown: '下移', remove: '移出', cancel: '取消', confirm: '确认导入',
     needName: '请填写环境名称。', sameName: '环境名称不能重复。', needFile: '每个环境至少需要一份文件。',
     fileCount: '一次请选择 1 至 50 份文件。', fileSize: '单份文件不能超过 1 MiB。', totalSize: '文件总大小不能超过 5 MiB。',
-    format: '请选择 .yaml 或 .yml 配置文件，不支持变量文件或其他格式。', duplicate: '文件名重复，请改名后重试。',
+    format: '请选择 YAML 文件或一个 ZIP 项目包，不支持变量文件或其他格式。', duplicate: '文件名重复，请改名后重试。',
     encoding: '需要 UTF-8 文本，不能包含二进制空字符。', readFailed: '无法读取配置，请重新选择文件。',
     YAML_MULTIPLE_DOCUMENTS: '一份文件只能包含一个 YAML 文档，请拆分后导入。',
     YAML_ALIAS_LIMIT: '别名循环或展开超过 100 次。', YAML_DEPTH_LIMIT: 'YAML 嵌套超过 128 层。',
@@ -94,6 +96,8 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    bundle: 'Project package', bundleNotice: 'Reopen with environments, checks and layout intact. Only variable sources and names are saved. Supply values again.',
+    invalidBundle: 'Invalid package. Check paths, duplicates and references. The current project is unchanged.', bundleVersion: 'This package needs a newer version. The current project is unchanged.',
     exportTitle: 'Export', sources: 'Source files', effective: 'Effective config', download: 'Download', downloadWarning: 'Download anyway',
     exportBlocked: 'Review protected changes first.', cannotEvaluate: 'Cannot generate effective config. Check source and required variables.',
     cannotRedact: 'Cannot safely redact this source. Review it first.', exportWarning: 'Errors or unverified items remain. Review before downloading.',
@@ -154,7 +158,7 @@ export const messages = {
     stale: 'Canvas out of date until fixed', zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit view',
     replace: 'Discard changes to the current project and open another one?', changed: 'Modified',
     toCanvas: 'Return to canvas', location: 'Cursor position', locateProblem: 'Go to issue', temporaryEdit: 'Changes stay in this session only.',
-    create: 'New blank project', example: 'Open example', importFiles: 'Import files', drop: 'Drop YAML files to import',
+    create: 'New blank project', example: 'Open example', importFiles: 'Import files', drop: 'Drop YAML files or a project package',
     reading: 'Reading files…', untitled: 'Untitled project', exampleName: 'Multi-environment example', imported: 'Imported project',
     defaultEnv: 'Default', development: 'Development', production: 'Production', environment: 'Environment', newEnv: 'New environment',
     configure: 'Confirm file order', order: 'Files merge from top to bottom in each environment. Removing a file here keeps the original.',
@@ -162,7 +166,7 @@ export const messages = {
     moveUp: 'Move up', moveDown: 'Move down', remove: 'Remove', cancel: 'Cancel', confirm: 'Import',
     needName: 'Enter an environment name.', sameName: 'Environment names must be unique.', needFile: 'Add at least one file per environment.',
     fileCount: 'Select 1 to 50 files.', fileSize: 'Each file must be at most 1 MiB.', totalSize: 'Total size must not exceed 5 MiB.',
-    format: 'Select .yaml or .yml configuration files, not variable files or other formats.', duplicate: 'Duplicate file name. Rename and try again.',
+    format: 'Select YAML files or one ZIP project package, not variable files or other formats.', duplicate: 'Duplicate file name. Rename and try again.',
     encoding: 'Use UTF-8 text without binary nulls.', readFailed: 'Could not read the configuration. Select the files again.',
     YAML_MULTIPLE_DOCUMENTS: 'Only one YAML document per file is supported. Split the file before importing.',
     YAML_ALIAS_LIMIT: 'Cyclic alias or more than 100 expansions.', YAML_DEPTH_LIMIT: 'YAML nesting exceeds 128 levels.',

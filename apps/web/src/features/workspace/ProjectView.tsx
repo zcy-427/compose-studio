@@ -10,6 +10,7 @@ import { atSource, type Analysis, type Diagram, type Item, type Range, type Conn
 import { Relations } from './Relations'
 import { Properties } from './Properties'
 import { start, snapshot, applyProperty, changeLayout, typeCode, type Layout } from './history'
+import { Problems, useProblems } from './Problems'
 import { Variables } from './Variables'
 import { withSession, type Session } from './sessionValues'
 import { defaults, Protection, useProtection } from './Protection'
@@ -73,6 +74,10 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const named = useMemo(() => ({ ...working, environments }), [working, environments])
   const [envId, setEnvId] = useState(environments[0].id)
   const env = environments.find(e => e.id === envId)!
+  const [showProblems, setShowProblems] = useState(false)
+  const diagnostics = useProblems(named, envId, enabled, protection.policies)
+  const errors = diagnostics.problems.filter(p => p.level === 'problemError').length
+  const uncertain = diagnostics.problems.some(p => p.level === 'unverified')
   const [active, setActive] = useState(env.fileIds[0])
   const [mode, setMode] = useState<Mode>(() => narrow() ? 'canvas' : 'split')
   const [sidebar, setSidebar] = useState(() => !narrow())
@@ -346,6 +351,17 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         </div>}
       </div>
     </div>
+    {showProblems && <Problems t={t} state={diagnostics} env={envId} project={named}
+      close={() => setShowProblems(false)} locate={(id, ref) => {
+        setShowProblems(false)
+        setEnvId(id)
+        source(ref.fileId, ref)
+      }} apply={(id, candidate) => {
+        setShowProblems(false)
+        setEnvId(id)
+        setHistory(h => applyProperty(h, id, candidate.range, candidate))
+        source(candidate.file.id, candidate.range)
+      }}/>}
     {showVariables && <Variables t={t} env={env.id} session={session} update={setSession} project={named}
       locate={ref => { setShowVariables(false); source(ref.fileId, ref) }} close={() => setShowVariables(false)}
       edit={next => setHistory(h => replaceFiles(h, env.id, next, t.variables, undefined, 'variables'))}/>}
@@ -374,6 +390,10 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       </button>)}
     </div>}
     <div className="editor-status" role="status">
+      <button className={errors || uncertain ? 'warning' : ''} aria-label={t.problems} onClick={() => setShowProblems(true)}>
+        {t.problems}{errors > 0 && ' · ' + errors}{uncertain && ' · ' + t.unverified}
+        {!diagnostics.report || diagnostics.report.pending ? ' …' : diagnostics.report.failed ? ' · ' + t.failed : ''}
+      </button>
       {issue ? <button className="warning" title={t.locateProblem} disabled={!path} onClick={goToIssue}>
         <AlertTriangle size={15}/>{path && <bdi>{path}{issue.line && `:${issue.line}:${issue.column}`}</bdi>}{t[issue.code]}
       </button> : <span>{!result ? t.evaluating : result.services ?

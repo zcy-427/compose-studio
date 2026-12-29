@@ -171,9 +171,13 @@ export async function temporary(page) {
     await protectedChanges(page, checkSource)
     page.once('dialog', d => d.accept())
     await sessionVariables(page, checkSource)
+    page.once('dialog', d => d.accept())
+    await problemFix(page, checkSource)
     assert.deepEqual(unexpected, [])
     assert.deepEqual(exceptions, [], 'uncaught exceptions in the workbench')
   } catch (error) {
+    const line = error.stack?.match(/temporary\.mjs:(\d+)/)?.[1]
+    if (line) console.error('Workbench scenario: temporary.mjs line ' + line)
     await capture(page, 'editor-failure')
     throw error
   }
@@ -206,6 +210,16 @@ export async function narrowExample(page) {
   await page.keyboard.press('Escape')
   await button(page, 'Service api').getByText('nginx:alpine-mobile').waitFor()
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await button(page, 'Problems').focus()
+  await page.keyboard.press('Enter')
+  const issues = page.getByRole('dialog')
+  await issues.getByLabel('Level').selectOption('problemError')
+  await issues.getByRole('button', { name: /api.*compose.dev.yaml:4:/ }).focus()
+  await page.keyboard.press('Enter')
+  await show(page, '4:9')
+  await capture(page, '31-narrow-location')
+  await page.keyboard.press('Escape')
+  await button(page, 'Service api').getByText('nginx:alpine-mobile').waitFor()
   await click(page, 'Workspace')
   await page.setViewportSize({width:1366,height:768})
 }
@@ -574,18 +588,30 @@ async function relations(page, checkSource) {
   await web.hover()
   // A target handle accepts the pointer only after drag activation.
   const start = await page.getByLabel('添加关系 web', { exact: true }).boundingBox()
-  const end = await page.getByLabel('依赖服务 api', { exact: true }).boundingBox()
+  const target = page.getByLabel('依赖服务 api', { exact: true })
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
   await page.mouse.down()
-  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 14 })
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height + 10, { steps: 4 })
+  await target.hover()
+  await page.locator('.react-flow__handle.connectingto.valid').waitFor()
   await page.mouse.up()
   await page.locator('.view-line').filter({ hasText: 'depends_on' }).waitFor()
-  const edge = page.locator('.react-flow__edge-interaction')
-  const center = await edge.evaluate(path => {
-    const box = path.getBoundingClientRect()
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
-  })
-  await page.mouse.click(center.x, center.y)
+  // React Flow can replace the initial SVG during measurement. Click an
+  // exposed part of the rendered edge, not a stale path or an overlapping node.
+  const center = await (await page.waitForFunction(() => {
+    const path = document.querySelector('.react-flow__edge-interaction')
+    if (!path?.getTotalLength()) return false
+    for (const at of [0.5, 0.35, 0.65]) {
+      const p = path.getPointAtLength(path.getTotalLength() * at).matrixTransform(path.getScreenCTM())
+      const hit = document.elementFromPoint(p.x, p.y)
+      if (hit?.closest('.react-flow__edge') === path.closest('.react-flow__edge')) return { x: p.x, y: p.y }
+    }
+    return false
+  }).catch(() => { throw Error('dependency edge has no clickable stroke') })).jsonValue()
+  await page.mouse.move(center.x, center.y)
+  await page.locator('.react-flow__edge:hover').waitFor({ state: 'attached' })
+  await page.mouse.down()
+  await page.mouse.up()
   assert.equal(await panel.getByRole('combobox', { name: '启动条件' }).inputValue(), 'service_started')
   await click(panel, '取消')
   await open()
@@ -802,6 +828,16 @@ volumes:
   await click(page, '锁定节点')
   await web.getByLabel('已锁定').waitFor()
   await click(page, '适应视口')
+  // fitView resolves asynchronously. Measure the box in the fitted viewport,
+  // never in the intermediate search viewport (which may include the volume).
+  await page.waitForFunction(bounds => {
+    const nodes = document.querySelectorAll('.diagram .resource')
+    return nodes.length === 4 && [...nodes].every(el => {
+      const box = el.getBoundingClientRect()
+      return box.left >= bounds.x && box.right <= bounds.x + bounds.width &&
+        box.top >= bounds.y + 6 && box.bottom <= bounds.y + bounds.height
+    })
+  }, bounds).catch(() => { throw Error('viewport not fitted after search') })
   await click(page, '框选')
   const start = await web.boundingBox(), end = await db.boundingBox()
   await page.mouse.move(bounds.x + bounds.width - 72, start.y - 6)
@@ -809,6 +845,7 @@ volumes:
   await page.mouse.move(end.x - 12, end.y + end.height + 9, { steps: 20 })
   await page.mouse.up()
   await show(page, '已选 3')
+  assert.equal(await data.getAttribute('aria-pressed'), 'false')
   await layout('横向布局')
   const horizontal = await points()
   assert.deepEqual(horizontal[0], initial[0], 'locked inside selection')
@@ -998,4 +1035,42 @@ export async function sessionVariables(page, checkSource) {
   await show(dialog, 'services.api.image')
   assert.ok(!(await dialog.textContent()).includes('app:next'))
   await click(dialog, '完成')
+}
+
+export async function problemFix(page, checkSource) {
+  await pick(page, ['compose.yaml', 'compose.dev.yaml', 'compose.prod.yaml'].map(fixture))
+  const dialog = page.getByRole('dialog')
+  await click(dialog, '确认导入')
+  await button(page, '端口冲突 · 8080/tcp').waitFor()
+  await click(page, '问题')
+  await click(dialog, '全量检查')
+  await dialog.getByLabel('级别').selectOption('problemError')
+  await click(dialog, '预览修复')
+  assert.equal(await dialog.getByRole('button', { name: /yaml:\d+:/ }).count(), 2)
+  await dialog.getByText(/8081:80/).waitFor()
+  await capture(page, '30-port-preview')
+  await click(dialog, '确认修复')
+  await checkSource(readFileSync(fixture('compose.dev.fixed.yaml'), 'utf8'))
+  await button(page, '服务 api').getByText('8081:80').waitFor()
+  await click(page, '问题')
+  await dialog.getByLabel('级别').selectOption('problemError')
+  await show(dialog, '没有匹配的问题。')
+  await dialog.getByLabel('级别').selectOption('advice')
+  await button(dialog, '忽略此项').first().click()
+  await click(dialog, '恢复忽略项 · 1')
+  await click(dialog, '完成')
+  await click(page, '撤销')
+  await button(page, '端口冲突 · 8080/tcp').waitFor()
+  await checkSource(readFileSync(fixture('compose.dev.yaml'), 'utf8'))
+  await page.getByRole('combobox', { name: '环境', exact: true }).selectOption('prod')
+  await click(group(page, '合并顺序'), 'compose.prod.yaml')
+  await checkSource(readFileSync(fixture('compose.prod.yaml'), 'utf8'))
+  await click(page, '问题')
+  await dialog.getByLabel('环境', { exact: true }).selectOption('dev')
+  await dialog.getByLabel('级别').selectOption('problemError')
+  await dialog.getByLabel('文件').selectOption({ label: 'compose.dev.yaml' })
+  await dialog.getByLabel('服务', { exact: true }).selectOption('api')
+  await dialog.getByRole('button', { name: /api.*compose.dev.yaml:4:/ }).click()
+  await show(page, '4:9')
+  await checkSource(readFileSync(fixture('compose.dev.yaml'), 'utf8'))
 }

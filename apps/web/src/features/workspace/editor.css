@@ -222,3 +222,14 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
 .var-table .panel-row { gap: 6px }
 .var-table thead th { position: sticky; top: 0; background: var(--bg) }
 .studio-panel:has(.var-table) { width: min(850px, 96vw) }
+
+.editor-status > button:first-child { margin-right: 0; color: var(--accent) }
+.editor-status > button.warning:first-child { color: var(--warn) }
+.editor-status > :nth-child(2) { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.studio-panel .problem { padding: 10px 0; border-bottom: 1px solid var(--line) }
+.problem button { color: var(--accent); padding: 5px 6px }
+.problem .primary { padding: 8px 16px; color: var(--bg) }
+.studio-panel details, .studio-panel summary { margin: 0; width: 100%; max-width: none }
+@media (max-width: 760px) {
+  .editor-status > :nth-child(2) { max-width: 70% }
+}

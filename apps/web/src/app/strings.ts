@@ -1,5 +1,12 @@
 export const messages = {
   'zh-CN': {
+    inlineCredential: '疑似明文凭据，请在会话变量中核对', problems: '问题', problemError: '错误', problemWarning: '警告', advice: '建议', unverified: '未验证',
+    restoreIgnored: '恢复忽略项', ignore: '忽略此项', level: '级别', allItems: '全部', problemFile: '文件',
+    noResults: '没有匹配的问题。', optimizeRules: '调整优化建议', off: '关闭', checkAll: '全量检查',
+    latestTag: '镜像使用 latest', noLimits: '未配置资源限制', noHealth: '未配置健康检查', noRestart: '未配置重启策略',
+    PORT_CONFLICT: '端口冲突', PORT_UNVERIFIED: '端口绑定未验证', MISSING_NETWORK: '缺少网络', MISSING_VOLUME: '缺少命名卷',
+    MISSING_SERVICE: '缺少服务', INACTIVE_DEPENDENCY: '必要依赖未启用', DEPENDENCY_CYCLE: '循环依赖',
+    NO_SHARED_NETWORK: '没有共享网络', UNSUPPORTED_RELATION: '关系未验证', previewFix: '预览修复', applyFix: '确认修复',
     variables: '会话变量', common: '公共', inherit: '继承', emptyValue: '空值', missingValue: '缺失', missingOnly: '只看缺失',
     newKey: '新增变量', chooseEnv: '选择变量文件', envInvalid: '请检查文件大小、编码、重复名称和 KEY=value 格式。',
     originalValue: '上次导入', currentValue: '当前', incoming: '新导入', keepCurrent: '保留当前', takeNew: '采用导入',
@@ -83,6 +90,13 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    inlineCredential: 'Possible credential. Review session variables.', problems: 'Problems', problemError: 'Error', problemWarning: 'Warning', advice: 'Suggestion', unverified: 'Unverified',
+    restoreIgnored: 'Restore ignored', ignore: 'Ignore this suggestion', level: 'Level', allItems: 'All', problemFile: 'File',
+    noResults: 'No matching issues.', optimizeRules: 'Tune suggestions', off: 'Off', checkAll: 'Run all checks',
+    latestTag: 'Image uses latest', noLimits: 'No resource limits', noHealth: 'No health check', noRestart: 'No restart policy',
+    PORT_CONFLICT: 'Port conflict', PORT_UNVERIFIED: 'Port binding not verified', MISSING_NETWORK: 'Missing network', MISSING_VOLUME: 'Missing volume',
+    MISSING_SERVICE: 'Missing service', INACTIVE_DEPENDENCY: 'Inactive dependency', DEPENDENCY_CYCLE: 'Dependency cycle',
+    NO_SHARED_NETWORK: 'No shared network', UNSUPPORTED_RELATION: 'Unverified relation', previewFix: 'Preview fix', applyFix: 'Confirm fix',
     variables: 'Session variables', common: 'Common', inherit: 'Inherit', emptyValue: 'Empty', missingValue: 'Missing', missingOnly: 'Missing only',
     newKey: 'Add variable', chooseEnv: 'Choose variable file', envInvalid: 'Check size, encoding, duplicate keys and KEY=value format.',
     originalValue: 'Previous import', currentValue: 'Current', incoming: 'Incoming', keepCurrent: 'Keep current', takeNew: 'Use incoming',

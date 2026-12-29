@@ -21,3 +21,5 @@ export type {
 } from './model.ts'
 export { previewRefactor } from './refactor.ts'
 export type { Refactor, Batch } from './refactor.ts'
+export { sensitiveName, credentialText, inspectVariables, resolveVariable } from './variables.ts'
+export type { Binding, Credential } from './variables.ts'

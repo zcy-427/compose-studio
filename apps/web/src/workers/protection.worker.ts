@@ -1,4 +1,4 @@
-import { analyzeTopology, evaluateEnvironment, type Evaluation, type Value } from '../../../../packages/compose-core/src/index'
+import { resolveVariable, runDiagnosticJob, sensitiveName, analyzeTopology, evaluateEnvironment, type Evaluation, type Value } from '../../../../packages/compose-core/src/index'
 import type { Project } from '../features/workspace/project'
 
 export type ReviewRequest = { project: Project; baselines: Record<string, Project> }
@@ -90,8 +90,24 @@ function review(project: Project, original: Project, id: string): Review | undef
   const changes: Difference[] = []
   if (unknown) {
     for (const f of changed) changes.push({ path: f.path, before: original.files.find(o => o.id === f.id)?.text, after: f.text })
+    const input = { ...project, environment }
+    const previous = { ...original, environment: base }
+    const ticket = { localRevision: 0, runId: 1, variableGeneration: 0 }
+    const reads = new Set([...runDiagnosticJob({ ...input, ...ticket }).reads,
+      ...runDiagnosticJob({ ...previous, ...ticket }).reads])
+    for (const key of reads) {
+      if (resolveVariable(input, key).value !== resolveVariable(previous, key).value) {
+        changes.push({ path: '$' + key, before: '••••', after: '••••' })
+      }
+    }
   } else compare(before.value, after.value, changes)
   if (!changes.length) return
+  for (const change of changes) {
+    if (sensitiveName(change.path) || [before, after].some(e => e.sources.some(s =>
+      s.pathSegments.join('.') === change.path && s.chain.some(o => o.bindings.length)))) {
+      change.before = change.after = '••••'
+    }
+  }
   const ids = changed.map(f => f.id)
   return { id, changes, unknown, restore: ids.length ? restore(project, original, ids, id, changes, before, after, unknown) : undefined }
 }

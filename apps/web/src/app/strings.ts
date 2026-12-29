@@ -1,5 +1,12 @@
 export const messages = {
   'zh-CN': {
+    variables: '会话变量', common: '公共', inherit: '继承', emptyValue: '空值', missingValue: '缺失', missingOnly: '只看缺失',
+    newKey: '新增变量', chooseEnv: '选择变量文件', envInvalid: '请检查文件大小、编码、重复名称和 KEY=value 格式。',
+    originalValue: '上次导入', currentValue: '当前', incoming: '新导入', keepCurrent: '保留当前', takeNew: '采用导入',
+    resolveImport: '确认导入变量', loseInputs: '放弃尚未处理的变量变更？', resetValue: '恢复导入值',
+    copyChanges: '复制非敏感变更', copied: '已复制', bindings: '引用与绑定', rebind: '重新绑定', convert: '转换为变量',
+    conversion: '凭据转换预览', sensitive: '敏感', commonImpact: '公共值影响', chooseSource: '核对变量文件与目标范围',
+    manual: '手动', envOnly: '请在各环境单独填写敏感值。',
     protection: '环境与保护', protect: '保护环境', testPreset: '测试', checkPolicy: '检查预设', unprotect: '确认解除保护？',
     renameEnv: '改名', done: '完成', pendingReview: '待确认差异', noPending: '没有待确认差异。',
     unknownImpact: '影响未知，请核对修改前后的源文。', acceptChanges: '应用变更', discardChanges: '放弃待应用变更',
@@ -76,6 +83,13 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    variables: 'Session variables', common: 'Common', inherit: 'Inherit', emptyValue: 'Empty', missingValue: 'Missing', missingOnly: 'Missing only',
+    newKey: 'Add variable', chooseEnv: 'Choose variable file', envInvalid: 'Check size, encoding, duplicate keys and KEY=value format.',
+    originalValue: 'Previous import', currentValue: 'Current', incoming: 'Incoming', keepCurrent: 'Keep current', takeNew: 'Use incoming',
+    resolveImport: 'Confirm variable import', loseInputs: 'Discard unresolved variable changes?', resetValue: 'Restore import',
+    copyChanges: 'Copy non-sensitive changes', copied: 'Copied', bindings: 'References & bindings', rebind: 'Rebind', convert: 'Convert to variable',
+    conversion: 'Credential conversion preview', sensitive: 'Sensitive', commonImpact: 'Common value affects', chooseSource: 'Review source and target scope',
+    manual: 'Manual', envOnly: 'Enter sensitive values separately for each environment.',
     protection: 'Environments & protection', protect: 'Protect', testPreset: 'Test', checkPolicy: 'Check preset', unprotect: 'Disable protection?',
     renameEnv: 'Rename', done: 'Done', pendingReview: 'Pending changes', noPending: 'No pending changes.',
     unknownImpact: 'Unknown impact. Review the original and edited source.', acceptChanges: 'Accept changes', discardChanges: 'Discard pending changes',

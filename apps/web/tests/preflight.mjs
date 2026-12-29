@@ -44,7 +44,7 @@ export function verifyInputs() {
   preflight()
   console.log('Docker engine and web typecheck OK')
   for (const [stage, args] of [
-    ['preflight tests', ['--test', 'apps/web/tests/preflight.test.mjs']],
+    ['preflight tests', ['--test', 'apps/web/tests/preflight.test.mjs', 'apps/web/tests/failure.test.mjs']],
     ['compose-core', [process.env.npm_execpath, 'run', 'test:core']],
     ['Compose comparison', ['--test', 'packages/compose-core/tests/compose.config.mjs']]
   ]) {

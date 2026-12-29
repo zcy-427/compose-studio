@@ -12,19 +12,27 @@ permissions:
   contents: read
 
 concurrency:
-  group: studio-ci-${{ github.event.pull_request.number || github.ref }}
+  # Text edits must neither supersede a real run nor satisfy its required check.
+  group: studio-ci-${{ github.event.action == 'edited' && !github.event.changes.base && format('text-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   instance:
-    name: Compose + Playwright
+    name: "${{ github.event.action == 'edited' && !github.event.changes.base && 'PR metadata' || 'Compose + Playwright' }}"
+    env:
+      metadata: ${{ github.event.action == 'edited' && !github.event.changes.base }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Keep the existing verification for text edits
+        if: env.metadata == 'true'
+        run: echo 'PR text changed; keeping the existing verification.'
+      - if: env.metadata != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: env.metadata != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -32,6 +40,22 @@ jobs:
             apps/web/package-lock.json
             packages/compose-core/package-lock.json
       - name: Prepare dependencies and Chromium
+        if: env.metadata != 'true'
         run: npm run setup -- --with-deps
       - name: Build and verify isolated deployments
+        id: verify
+        if: env.metadata != 'true'
+        env:
+          STUDIO_FAILURE_DIR: ${{ runner.temp }}/workbench-failure
         run: npm run verify
+      - name: Save redacted workbench evidence
+        if: failure() && steps.verify.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: workbench-failure-${{ github.run_attempt }}
+          retention-days: 3
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/workbench-failure/summary.txt
+            ${{ runner.temp }}/workbench-failure/roles.txt
+            ${{ runner.temp }}/workbench-failure/layout.png

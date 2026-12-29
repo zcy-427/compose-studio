@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { deliver } from './delivery.mjs'
+import { covers, deliver } from './delivery.mjs'
 import { checks, matchPR, validateBody, issueNumber, Pending, repo, url } from './delivery-policy.mjs'
 
 const body = '关联 Issue：Refs #32\n\n## 改动\n\n编辑关系\n\n## 验证\n\n完整验收通过'
@@ -65,13 +65,15 @@ test('reject skipped, pending, failing, unrelated or stale checks and blocked re
 
 // No git/gh commands or network access. Model delayed CI registration and
 // multiple calls from separate processes, including a post-merge retry.
-function fixture() {
+function fixture(initial) {
   const writes = []
   const c = { ...candidate, proof: {} }
-  let current, issue = 'OPEN'
-  const state = { read: () => c, record: proof => { c.proof = proof } }
+  let current = initial, issue = 'OPEN'
+  const state = { read: () => c, status: () => c, includes: old => old === 'previous', record: proof => { c.proof = proof } }
   const hub = {
     main: () => c.base, issue: () => issue, lookup: () => structuredClone(current), run, readyAt: () => readyAt,
+    draft: () => { writes.push('draft'); current.isDraft = true },
+    push: () => { writes.push('push'); current.headRefOid = c.head; current.statusCheckRollup = [check(draft)] },
     publish: () => {
       writes.push('publish')
       current = { ...pr, isDraft: true, statusCheckRollup: [check(draft)] }
@@ -126,4 +128,42 @@ test('never close without confirmed merge; recover without merging again', async
   hub.merged = () => true
   await execute('finish', '--approved')
   assert.deepEqual(writes, ['publish', 'ready', 'merge', 'merge-comment', 'close'])
+})
+
+test('proof covers only the checked commit or a direct commit of the staged tree', () => {
+  const c = { ...candidate, tree: 'contents' }
+  const staged = { ...c, head: 'previous', staged: true }
+  assert.ok(covers(staged, c, 'previous'))
+  assert.ok(covers(c, c, 'previous'))
+  assert.ok(!covers(staged, c, 'previous second-parent'))
+  assert.ok(!covers(staged, c, 'intermediate'))
+  assert.ok(!covers(c, { ...c, head: 'empty-commit' }, c.head))
+  for (const change of [{ tree: 'changed' }, { base: 'advanced' }, { branch: 'other' }]) {
+    assert.ok(!covers(staged, { ...c, ...change }, 'previous'))
+  }
+})
+
+test('rework resumes after redraft and push without recreating the PR or reusing old CI', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'delivery-test-'))
+  const file = join(dir, 'pr.md')
+  writeFileSync(file, body)
+  t.after(() => { unlinkSync(file); rmdirSync(dir) })
+  const old = { ...pr, headRefOid: 'previous' }
+  for (const change of [{ headRefOid: 'diverged' }, { state: 'CLOSED' }, { body: body + ' edited' }]) {
+    const { execute, writes } = fixture({ ...old, ...change })
+    await assert.rejects(execute('publish', '--approved', file))
+    assert.deepEqual(writes, [])
+  }
+  const { execute, writes, hub } = fixture(old)
+  await execute('status')
+  const push = hub.push
+  hub.push = () => { throw Error('offline') }
+  await assert.rejects(execute('publish', '--approved', file), /offline/)
+  assert.deepEqual(writes, ['draft'])
+  hub.push = push
+  await execute('publish', '--approved', file)
+  await execute('publish', '--approved', file)
+  assert.deepEqual(writes, ['draft', 'push', 'publish-comment'])
+  await execute('finish', '--approved')
+  assert.deepEqual(writes.slice(3), ['ready', 'merge', 'merge-comment', 'close'])
 })

@@ -14,6 +14,11 @@ function command(program, args, input) {
 }
 
 function git(...args) { return command('git', args) }
+export function covers(proof, c, parents) {
+  return proof.base === c.base && proof.branch === c.branch && proof.tree === c.tree &&
+    (proof.staged === true ? parents === proof.head : proof.head === c.head)
+}
+
 function candidate(staged = false, mergedBase) {
   const branch = git('branch', '--show-current')
   const issue = issueNumber(branch)
@@ -21,10 +26,11 @@ function candidate(staged = false, mergedBase) {
   const base = mergedBase ?? git('rev-parse', 'origin/main')
   requireThat(!git('ls-files', '--others', '--exclude-standard') &&
     !git('diff', '--name-only', ...(staged ? [] : ['HEAD'])), '存在未纳入验收的文件，请先逐项核对改动')
-  const tree = staged ? git('write-tree') : git('rev-parse', 'HEAD^{tree}')
-  requireThat((staged && head === base || git('show', '-s', '--format=%P', 'HEAD') === base) &&
-    tree !== git('rev-parse', base + '^{tree}'), '仅支持基于最新 origin/main 的单项改动和单个交付提交')
-  return { branch, issue, base, head, tree }
+  const committed = git('rev-parse', 'HEAD^{tree}')
+  const tree = staged ? git('write-tree') : committed
+  requireThat(git('merge-base', base, head) === base && !git('rev-list', '--merges', base + '..' + head) &&
+    tree !== git('rev-parse', base + '^{tree}'), '需要基于最新 origin/main 的非空线性改动')
+  return { branch, issue, base, head, tree, staged: tree !== committed }
 }
 
 function verify(path) {
@@ -41,6 +47,15 @@ function local() {
   const path = git('rev-parse', '--git-path', 'studio-verify.json')
   return {
     verify: () => verify(path),
+    status() {
+      const branch = git('branch', '--show-current')
+      const c = { branch, issue: issueNumber(branch), head: git('rev-parse', 'HEAD'), base: git('rev-parse', 'origin/main') }
+      console.log(git('rev-parse', '--show-toplevel'), c)
+      console.log(git('status', '--short') || '工作树干净', git('diff', '--shortstat', c.base))
+      try { this.read(); console.log('本地验收记录匹配') } catch (error) { console.log(error.message) }
+      return c
+    },
+    includes: (older, head) => git('merge-base', older, head) === older,
     read() {
       let proof
       try { proof = JSON.parse(readFileSync(path, 'utf8')) } catch { proof = {} }
@@ -52,8 +67,7 @@ function local() {
         const remote = git('remote', 'get-url', '--all', ...args).replace(/\.git$/, '')
         requireThat([url, 'git@github.com:' + repo].includes(remote), 'origin 与目标仓库不一致')
       }
-      requireThat(proof.base === c.base && proof.branch === c.branch && proof.tree === c.tree &&
-        (proof.head === c.base || proof.head === c.head), '缺少对应本地记录，请运行 npm run delivery -- verify')
+      requireThat(covers(proof, c, git('show', '-s', '--format=%P', 'HEAD')), '缺少对应本地记录，请运行 npm run delivery -- verify')
       return { ...c, title: git('log', '-1', '--format=%s'), proof }
     },
     record: proof => writeFileSync(path, JSON.stringify(proof))
@@ -74,8 +88,10 @@ export function remote(c) {
       requireThat(prs.length <= 1, '同一分支存在多个 PR，请人工核对')
       return prs.length ? view(prs[0].number) : null
     },
+    draft: number => gh('pr', 'ready', String(number), '--undo'),
+    push: () => git('push', 'origin', c.head + ':refs/heads/' + c.branch),
     publish(body) {
-      git('push', 'origin', c.head + ':refs/heads/' + c.branch)
+      this.push()
       command('gh', ['pr', 'create', '--repo', repo, '--draft', '--base', 'main',
         '--head', c.branch, '--title', c.title, '--body-file', '-'], body)
     },
@@ -86,7 +102,9 @@ export function remote(c) {
       if (comments.some(m => m.user.login === login && m.body.includes(marker))) return
       command('gh', ['issue', 'comment', String(c.issue), '--repo', repo, '--body-file', '-'], text + '\n\n' + marker)
     },
-    readyAt: number => all('issues/' + number + '/events').filter(e => e.event === 'ready_for_review').at(-1)?.created_at,
+    readyAt: number => all('issues/' + number + '/events').filter(e =>
+      ['ready_for_review', 'convert_to_draft'].includes(e.event)).map(e =>
+      e.event === 'ready_for_review' ? e.created_at : undefined).at(-1),
     run: id => api('actions/runs/' + id),
     ready: number => gh('pr', 'ready', String(number)),
     merge: number => gh('pr', 'merge', String(number), '--merge', '--match-head-commit', c.head,
@@ -108,11 +126,23 @@ function sameCandidate(localState, c) {
 export async function deliver(args, state = local(), connect = remote, pause = () => sleep(15000)) {
   const [action, flag, file] = args
   if (action === 'verify' && args.length === 1) return state.verify()
+  if (action === 'status' && args.length === 1) {
+    const c = state.status()
+    const hub = connect(c)
+    console.log('远程 main', hub.main(), 'Issue #' + c.issue, hub.issue())
+    const pr = hub.lookup()
+    if (!pr) return console.log('尚无 PR')
+    console.log('#' + pr.number, pr.isDraft ? 'DRAFT' : pr.state, pr.headRefOid, '→', pr.baseRefName, pr.baseRefOid)
+    for (const check of pr.statusCheckRollup ?? []) {
+      console.log(check.name ?? check.context, check.conclusion || check.status || check.state)
+    }
+    return
+  }
   const publish = action === 'publish'
   const finish = action === 'finish'
   requireThat((action === 'check' && args.length === 1) ||
     (flag === '--approved' && ((publish && args.length === 3) || (finish && args.length === 2))),
-    '用法：npm run delivery -- verify | check | publish --approved <正文文件> | finish --approved')
+    '用法：npm run delivery -- status | verify | check | publish --approved <正文文件> | finish --approved')
   const c = state.read()
   const hub = connect(c)
   const open = () => {
@@ -124,15 +154,32 @@ export async function deliver(args, state = local(), connect = remote, pause = (
     open()
     const body = readFileSync(file, 'utf8').trim()
     validateBody(body, c.issue)
-    state.record({ ...c.proof, head: c.head })
-    if (!pr) {
+    const sameBody = p => p.body.trim().replaceAll('\r\n', '\n') === body.replaceAll('\r\n', '\n')
+    const number = pr?.number
+    if (pr && pr.headRefOid !== c.head) {
+      const old = { ...c, head: pr.headRefOid }
+      matchPR(pr, old)
+      requireThat(pr.state === 'OPEN' && sameBody(pr) && state.includes(old.head, c.head),
+        '仅可向同一开放 PR 追加提交，请核对正文和历史')
+      sameCandidate(state, c)
+      if (!pr.isDraft) hub.draft(number)
+      const latest = hub.lookup()
+      requireThat(latest?.number === number && latest.state === 'OPEN' && latest.isDraft && sameBody(latest),
+        '草稿或正文已变化')
+      matchPR(latest, old)
+      open()
+      sameCandidate(state, c)
+      hub.push()
+      pr = hub.lookup()
+    }
+    if (!number) {
       sameCandidate(state, c)
       hub.publish(body)
       pr = hub.lookup()
     }
-    requireThat(pr?.isDraft && pr.state === 'OPEN' &&
-      pr.body.trim().replaceAll('\r\n', '\n') === body.replaceAll('\r\n', '\n'), '草稿不存在或正文不一致，请核对')
+    requireThat(pr?.isDraft && pr.state === 'OPEN' && (!number || pr.number === number) && sameBody(pr), '草稿不存在或正文不一致，请核对')
     matchPR(pr, c)
+    state.record({ ...c.proof, staged: false, head: c.head })
     hub.comment('publish', c.title + '，见 #' + pr.number + '（' + c.head + '）。本地 npm run verify 已通过，复验步骤与结果见 PR。')
     console.log(url + '/pull/' + pr.number)
     return

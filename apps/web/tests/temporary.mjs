@@ -593,10 +593,13 @@ async function relations(page, checkSource) {
   await page.mouse.up()
   await page.locator('.view-line').filter({ hasText: 'depends_on' }).waitFor()
   const edge = page.locator('.react-flow__edge-interaction')
-  const center = await edge.evaluate(path => {
-    const box = path.getBoundingClientRect()
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
-  })
+  // A freshly rendered path may not yet have a hit area. Vertical SVG
+  // paths have zero bounding width; verify the actual stroke at its midpoint.
+  const center = await (await page.waitForFunction(path => {
+    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM())
+    const hit = document.elementFromPoint(point.x, point.y)
+    return hit === path && { x: point.x, y: point.y }
+  }, await edge.elementHandle())).jsonValue()
   await page.mouse.click(center.x, center.y)
   assert.equal(await panel.getByRole('combobox', { name: '启动条件' }).inputValue(), 'service_started')
   await click(panel, '取消')
@@ -814,6 +817,12 @@ volumes:
   await click(page, '锁定节点')
   await web.getByLabel('已锁定').waitFor()
   await click(page, '适应视口')
+  // fitView resolves asynchronously. Measure the box in the fitted viewport,
+  // never in the intermediate search viewport (which may include the volume).
+  await page.waitForFunction(({ el, before }) => {
+    const now = el.getBoundingClientRect()
+    return ['x', 'y', 'width'].every(key => Math.abs(now[key] - before[key]) < 1)
+  }, { el: await web.elementHandle(), before: beforePan })
   await click(page, '框选')
   const start = await web.boundingBox(), end = await db.boundingBox()
   await page.mouse.move(bounds.x + bounds.width - 72, start.y - 6)
@@ -821,6 +830,7 @@ volumes:
   await page.mouse.move(end.x - 12, end.y + end.height + 9, { steps: 20 })
   await page.mouse.up()
   await show(page, '已选 3')
+  assert.equal(await data.getAttribute('aria-pressed'), 'false')
   await layout('横向布局')
   const horizontal = await points()
   assert.deepEqual(horizontal[0], initial[0], 'locked inside selection')

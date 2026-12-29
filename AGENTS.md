@@ -6,13 +6,9 @@
 
 执行[按 Issue 独立开发与交付](docs/delivery.md)：一个子 Issue、一个独立分支、一个 PR。改代码前从最新 `origin/main` 开分支，已有对应分支则接续。不要先做完整批再拆提交。每项单独交给用户验收，批末再联合验收。
 
-本地验收用[仓库根目录命令](deploy/README.md#verification)：首次 `npm run setup`，完整验收 `npm run verify`。不要重复拆跑其中的构建和测试，也不要用快速检查替代完整验收。
+本地验收用[仓库根目录命令](deploy/README.md#verification)：首次 `npm run setup`，完整验收 `npm run verify`。交付用 `npm run delivery -- verify` 一次运行并关联候选版本。不要重复拆跑或用快速检查替代。按场景取证见[验收技能](.agents/skills/verify-compose-studio/SKILL.md)。
 
 执行 PowerShell 命令时默认禁用登录配置（`login: false` 或 `pwsh -NoProfile`）。合并互不依赖的只读查询；长任务等待原进程，失败先看失败阶段和相关日志，不重复启动同一任务。
-
-<!-- CODEGRAPH_START -->
-根目录有 `.codegraph/` 时，定位或理解代码先用 MCP `codegraph_explore`（延迟工具按名称加载）或 `codegraph explore "<问题>"`，再搜索或读源码。无索引则跳过，不自行建索引。
-<!-- CODEGRAPH_END -->
 
 - 按任务读[需求与课程交付](docs/01-requirements.md)、[交互](docs/02-product-design.md)、[技术验证](docs/03-architecture.md)、[系统](docs/04-system-design.md)、[数据库](docs/05-database.md)、[API](docs/06-api.md)。以自托管设计为准，不沿用账号、云平台、在线分享或审核后台。变更同步更新契约、样例和测试。
 - `prototype/` 只作交互基准，与正式工程分离。界面与文档靠排版、留白表达层级，避免装饰标签、渐变、多余边框和说明。检查实际渲染，原型测试不代表正式产品验收。
@@ -21,7 +17,4 @@
 - 写盘按 [第 88–93 题](docs/01-requirements.md#save-policy)：待保存 YAML 语法错误阻止整批写入；缺少必需变量保留诊断、原样保存表达式；一般错误仅新增、变化或复发时确认风险。受保护环境另行确认差异。
 - 模板、项目包和 AI 外发前预览脱敏内容；AI 改动须确认差异。真实变量值与密钥仅限会话，不落盘、不记日志，不自动读取 .env。测试只用虚构数据。
 - 修改前检查工作树，保留他人改动。仓库公开，暂存前逐项检查凭据和个人信息。未经许可不提交、推送、发布或选定许可证。
-- 每项独立交付先由用户验收，通过后再单独提交并推送 GitHub。提交标题简短、动词开头。推送后在对应 Issue 记录交付内容、验证结果及提交或 PR 链接。
-- PR 写明改动和验证结果，关联对应 Issue；涉及界面变化时附截图。合入后再关闭 Issue。
-- PR 最新提交通过本地验收和 GitHub CI 后，自动转为可评审状态并合并，无需再次询问。缺少检查不算通过，旧提交的结果不能替代最新提交的检查。合并前核对目标分支、基线和最新提交，遵守仓库保护规则，不绕过必需检查或评审。
-- 串联 PR 按依赖顺序逐项合入 `main`。确认前置 PR 已合入后，才将下一项的目标分支调整为 `main`，复核新基线下的差异、本地验收和 GitHub CI。
+- 每项验收通过后才提交推送，按[交付步骤](docs/delivery.md)关联 PR、记录结果和截图。核对目标、基线及最新提交的本地验收与草稿、可评审两轮 CI。通过后自动合并再关单，不绕过保护和评审。串联项等前置合入后才改目标到 main，重新核对差异和验收。

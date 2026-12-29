@@ -1,10 +1,8 @@
 # 第四阶段：规格与任务索引
 
-**4.1 已验收并合入 `main`。** [#18]–[#21] 已关闭，父规格 [#12] 仍开放。查看[验收记录](../07-acceptance.md#instance-acceptance)。
+验收记录：[4.1 实例与访问](../07-acceptance.md#instance-acceptance) · [4.2 配置引擎](../07-acceptance.md#engine-acceptance) · [4.3 图文工作台](../07-acceptance.md#editor-acceptance)。
 
-下一批是 [4.2 配置引擎](4.2-compose-engine.md)，从 [#22] YAML 解析与原文保留开始。[#66] 的唯一前置 [#18] 也已完成，但它属于 4.6，不并入 4.2。
-
-2026-12-27 核对：[GitHub Issues](https://github.com/zcy-427/compose-studio/issues) 中有 7 个规格和 60 个子任务。子任务中 4 项已关闭、56 项开放。下表列出全部 97 条直接前置关系，包含已完成的前置。
+下表列出 [GitHub Issues](https://github.com/zcy-427/compose-studio/issues) 中的 7 个规格、60 个子任务和 97 条直接前置关系，包含已完成的前置。
 
 - **查任务**：按批次选规格，点击任务号查看完整验收条件。任务状态、父子关系与直接前置以 GitHub 的 State、Parent、Sub-issues 和 Blocked by 为准。任务代号用于需求追溯。
 - **查依赖**：前置列只写直接依赖，不展开间接依赖。“—”表示没有直接前置。无阻塞或带有 `ready-for-agent` 标签不等于获准开发。

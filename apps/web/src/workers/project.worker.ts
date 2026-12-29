@@ -1,10 +1,19 @@
 import { analyzeSource, sourceLimits, previewRelation, previewService, previewEdit, previewImageOverride, type EnvironmentInput, type SourceFile }
   from '../../../../packages/compose-core/src/index'
 import type { Candidate } from '../features/workspace/analysis'
-import type { ImportResult, PreviewRequest } from '../features/workspace/project'
+import { readBundle } from '../features/workspace/bundle'
+import type { ImportResult, YamlResult, PreviewRequest } from '../features/workspace/project'
 import { analyze } from './analyze'
 
 async function read(selected: File[]): Promise<ImportResult> {
+  if (selected.length === 1 && /\.zip$/i.test(selected[0].name)) {
+    try { return await readBundle(selected[0], readYaml) }
+    catch { return { reason: 'invalidBundle' } }
+  }
+  return readYaml(selected)
+}
+
+async function readYaml(selected: File[]): Promise<YamlResult> {
   if (!selected.length || selected.length > 50) return { reason: 'fileCount' }
   const paths = new Set<string>()
   let total = 0

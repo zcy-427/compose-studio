@@ -53,6 +53,22 @@
 | E09 重复键 | YAML_SYNTAX_ERROR | 4:5 |
 | E10 长短写法端口争用 | PORT_CONFLICT | 2:31、8:20 |
 
+<a id="editor-acceptance"></a>
+## 4.3 图文工作台联合验收
+
+[本批任务](specs/README.md#group-14)从临时项目导入走到下载和重开。使用[三文件样例](examples/compose.yaml)复核：从同一条冲突定位到基础文件 5:9 和开发覆盖 4:9，预览将 api 的宿主端口从 8080 改为 8081。确认、撤销、重做后，生产环境两次下载的生效配置逐字节相同。源文件 ZIP 中只有开发覆盖改变，全文匹配[修复样例](examples/compose.dev.fixed.yaml)；重新导入后画布显示 `8081:80`。
+
+| 联合场景 | 实测结果 | 交付 |
+|---|---|---|
+| 导入与图文定位 | 空白、内置示例、单文件和自选组合可打开。语法错误保留过期图，修正后重新联动。 | [#81](https://github.com/zcy-427/compose-studio/pull/81)、[#82](https://github.com/zcy-427/compose-studio/pull/82) |
+| 属性与编辑历史 | 首次新增覆盖可一步撤销。编辑共享文件不重定向；键盘与拖放都能创建服务。 | [#83](https://github.com/zcy-427/compose-studio/pull/83)、[#84](https://github.com/zcy-427/compose-studio/pull/84) |
+| 连线与布局 | 检查依赖、网络和挂载。切换 profiles 保留坐标，局部重排不移动锁定节点或选区外的卷。 | [#85](https://github.com/zcy-427/compose-studio/pull/85)、[#90](https://github.com/zcy-427/compose-studio/pull/90) |
+| 重构与保护 | 复制组内依赖，按安全子集批量应用。放弃生产差异后保留开发独立修改。 | [#91](https://github.com/zcy-427/compose-studio/pull/91)、[#92](https://github.com/zcy-427/compose-studio/pull/92) |
+| 变量与诊断 | 重导入显示 8080、手改 8081、新值 8082。英文深色窄屏用键盘定位到冲突源文，断连恢复后可撤销。 | [#93](https://github.com/zcy-427/compose-studio/pull/93)、[#94](https://github.com/zcy-427/compose-studio/pull/94) |
+| 导出与重开 | 未确认保护差异阻止外发。缺必需值不生成生效稿。项目包还原组合、未分配项、profiles、保护、检查设置、移动后的坐标和节点锁定；变量值为空，测试凭据和宿主目录不随包交付。 | [#95](https://github.com/zcy-427/compose-studio/pull/95)、[#39](https://github.com/zcy-427/compose-studio/issues/39) |
+
+[正式工作台测试](../apps/web/tests/temporary.mjs)还核对了越界路径、同名目标、无效文件及节点引用和新版本清单：拒绝后仍能编辑原稿，再用原包正常打开。[脱敏测试](../packages/compose-core/tests/exchange.test.mjs)覆盖命令参数、插值键名和路径替换。复验在仓库根目录运行 `npm run verify`。本批只编辑工作副本，不写回挂载目录。
+
 ## 1. 先验证一条完整路径
 
 下文涉及工作台交互、挂载和写盘的项目编辑场景尚未执行。只用临时目录、虚构变量、隔离的测试实例与受控样例，不在用户的项目上做故障注入。

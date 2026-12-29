@@ -58,14 +58,14 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const [group, setGroup] = useState<{ names: string[]; copy: boolean }>()
   const [adding, setAdding] = useState<{ position?: XYPosition }>()
   const [showHistory, setShowHistory] = useState(false)
-  const [anchors, setAnchors] = useState<Layout>({})
-  const [enabled, setEnabled] = useState<Record<string, string[]>>({})
+  const [anchors, setAnchors] = useState<Layout>(project.restored?.layout ?? {})
+  const [enabled, setEnabled] = useState<Record<string, string[]>>(project.restored?.enabled ?? {})
   const [showInactive, setShowInactive] = useState(false)
   const [scopeOpen, setScopeOpen] = useState(false)
   const { project: draft, positions } = snapshot(history)
   const { files } = draft
   const [showProtection, setShowProtection] = useState(false)
-  const [session, setSession] = useState<Session>({})
+  const [session, setSession] = useState<Session>(project.restored?.session ?? {})
   const [showVariables, setShowVariables] = useState(false)
   const scopes = useMemo(() => withSession(draft, session).environments, [draft.environments, session])
   const working = useMemo(() => ({ ...draft, common: session.common, environments: scopes }), [draft, scopes, session])
@@ -114,7 +114,12 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     }}>
     <Plus size={17}/><span>{t.addService}<small>{target}</small></span>
   </button>
-  const changed = !!Object.keys(session).length || JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) || !!modified.length || !!Object.keys(positions).length
+  const settingsChanged = environments.some(({ id }) =>
+    JSON.stringify(enabled[id] ?? []) !== JSON.stringify(project.restored?.enabled[id] ?? []) ||
+    JSON.stringify(diagnostics.rules[id] ?? {}) !== JSON.stringify(project.restored?.rules[id] ?? {}))
+  const changed = settingsChanged || (project.restored ? session !== project.restored.session : !!Object.keys(session).length) ||
+    JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) || !!modified.length ||
+    positions !== history.initial.positions
   useEffect(() => {
     dirty(changed)
     if (!changed) return
@@ -356,6 +361,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       </div>
     </div>
     {showExport && <ExportPanel t={t} project={named} env={envId} enabled={enabled} blocked={protection.blocked}
+      policies={protection.policies} rules={diagnostics.rules} anchors={anchors} positions={positions}
       close={() => setShowExport(false)} review={() => { setShowExport(false); setShowProtection(true) }}/>}
     {showProblems && <Problems t={t} state={diagnostics} env={envId} project={named}
       close={() => setShowProblems(false)} locate={(id, ref) => {

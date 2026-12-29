@@ -13,7 +13,7 @@ type Step = {
 export type Timeline = { initial: Snapshot; steps: Step[]; index: number }
 
 export function start(project: Project): Timeline {
-  return { initial: { project, positions: {} }, steps: [], index: 0 }
+  return { initial: { project, positions: project.restored?.layout ?? {} }, steps: [], index: 0 }
 }
 
 export function snapshot(history: Timeline, index = history.index) {

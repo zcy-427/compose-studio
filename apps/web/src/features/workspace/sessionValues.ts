@@ -1,7 +1,7 @@
 import type { VariableScope } from '../../../../../packages/compose-core/src/index'
 import type { Project } from './project'
 
-export type Scope = VariableScope & { source?: string }
+export type Scope = VariableScope & { source?: string; keys?: string[] }
 export type Session = Record<string, Scope>
 export const validKey = (key: string) => /^[A-Za-z_]\w*$/.test(key) && !Object.hasOwn(Object.prototype, key)
 export function withSession(project: Project, session: Session): Project {

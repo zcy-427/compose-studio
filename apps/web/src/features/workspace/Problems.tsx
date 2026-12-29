@@ -10,7 +10,7 @@ const levels: Level[] = ['problemError', 'problemWarning', 'advice', 'unverified
 const optimizations = ['latestTag', 'noHealth', 'noRestart', 'noLimits'] as const
 
 export function useProblems(project: Project, env: string, enabled: Record<string, string[]>, policies: Policies) {
-  const [rules, setRules] = useState<Record<string, Rules>>({})
+  const [rules, setRules] = useState<Record<string, Rules>>(project.restored?.rules ?? {})
   const [ignored, setIgnored] = useState<string[]>([])
   const [full, setFull] = useState(0)
   const [reply, setReply] = useState<{ request: Scan; report: Report }>()

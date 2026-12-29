@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { unzipSync } from 'fflate'
+import { unzipSync, zipSync } from 'fflate'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -175,6 +175,8 @@ export async function temporary(page) {
     page.once('dialog', d => d.accept())
     await problemFix(page, checkSource)
     await safeDownloads(page, checkSource)
+    page.once('dialog', d => d.accept())
+    await projectBundle(page, checkSource)
     assert.deepEqual(unexpected, [])
     assert.deepEqual(exceptions, [], 'uncaught exceptions in the workbench')
   } catch (error) {
@@ -1162,4 +1164,123 @@ export async function safeDownloads(page, checkSource) {
     assert.match(content.toString(), /redacted/)
   }
   await checkSource(raw)
+}
+
+export async function projectBundle(page, checkSource) {
+  const raw = 'services:\n  api:\n    image: "app:${TAG:-demo}"\n    environment: {PASSWORD: dummy-hidden-39}\n' +
+    '    volumes: ["/srv/example-39:/data:ro"]\n  extra: {image: demo, profiles: [tools]}\n'
+  const dialog = page.getByRole('dialog')
+  const api = button(page, '服务 api')
+  const heading = '.compose-studio/project.json'
+  const pack = buffer => ({ ...yaml('reopen.zip', buffer), mimeType: 'application/zip' })
+  const labels = ['compose.prod.yaml', 'compose.yaml', 'compose.dev.yaml', 'notes.yml']
+  await pick(page, [yaml(labels[0], 'services: {api: {restart: always}}'), yaml(labels[1], raw),
+    yaml(labels[2], 'services: {api: {restart: on-failure}}'), yaml(labels[3], 'services: {}')])
+  await dialog.getByLabel('环境名称 1').fill('联调')
+  await click(dialog, '确认导入')
+  await api.waitFor()
+  await click(page, '启用范围')
+  await page.getByRole('checkbox', { name: 'tools' }).check()
+  await click(page, '启用范围')
+  await button(page, '服务 extra').waitFor()
+  await click(page, '会话变量')
+  const choose = page.waitForEvent('filechooser')
+  await click(dialog, '选择变量文件')
+  await (await choose).setFiles(yaml('app.env', 'TAG=fixture-session-39\nUNUSED=fixture-unused-39'))
+  await click(dialog, '确认导入变量')
+  await click(dialog, '完成')
+  await api.getByText('app:fixture-session-39').waitFor()
+  await click(page, '环境与保护')
+  await group(dialog, '生产').getByRole('checkbox').check()
+  await group(dialog, '联调').getByLabel('检查预设').selectOption('testPreset')
+  await show(dialog, '没有待确认差异。')
+  await click(dialog, '完成')
+  const tune = async () => {
+    await click(page, '问题')
+    await dialog.getByText('调整优化建议').click()
+    return dialog.getByLabel('镜像使用 latest')
+  }
+  await (await tune()).selectOption('off')
+  await click(dialog, '完成')
+  const coords = () => api.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    const view = el.closest('.react-flow__viewport').getBoundingClientRect()
+    const scale = box.width / el.offsetWidth
+    return [Math.round((box.x - view.x) / scale), Math.round((box.y - view.y) / scale)]
+  })
+  const first = await coords()
+  const rect = await api.boundingBox()
+  await page.mouse.move(rect.x + 25, rect.y + 35)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + 62, rect.y + 16, { steps: 10 })
+  await page.mouse.up()
+  await api.click()
+  await click(page, '锁定节点')
+  await api.getByLabel('已锁定').waitFor()
+  const moved = await coords()
+  assert.notDeepEqual(first, moved)
+  const preview = async () => {
+    await click(page, '导出')
+    await click(dialog, '项目包')
+    await show(dialog, heading)
+    assert.doesNotMatch(await dialog.textContent(), /hidden-39|session-39|unused-39|example-39/)
+  }
+  await preview()
+  if (process.env.STUDIO_TEST_SCREENSHOTS) {
+    await dialog.screenshot({ path: join(process.env.STUDIO_TEST_SCREENSHOTS, '33-bundle.png') })
+  }
+  await click(dialog, '取消')
+  await checkSource(raw)
+  await preview()
+  const pending = page.waitForEvent('download')
+  await click(dialog, '下载')
+  const download = await pending
+  assert.equal(download.suggestedFilename(), 'compose-studio.zip')
+  const blob = readFileSync(await download.path())
+  const entries = unzipSync(blob)
+  const text = path => Buffer.from(entries[path]).toString()
+  assert.deepEqual(Object.keys(entries), [...labels, heading])
+  assert.doesNotMatch(Object.keys(entries).map(text).join(''), /hidden-39|session-39|unused-39|example-39|lease|conversation/)
+  assert.match(text(labels[1]), /redacted:\/data:ro/)
+  const json = JSON.parse(text(heading))
+  assert.equal(json.schemaVersion, 1)
+  assert.deepEqual(json.environments[0].files, ['compose.yaml', 'compose.dev.yaml'])
+  assert.deepEqual(json.environments[0].variables, { source: 'app.env', keys: ['TAG', 'UNUSED'] })
+  assert.equal(json.layouts['service:api'].locked, true)
+  const altered = patch => ({ ...entries, [heading]: Buffer.from(JSON.stringify({ ...json, ...patch })) })
+  for (const [bad, reason] of [
+    [{ ...entries, '../bad.yml': entries[labels[1]] }, '项目包无效'],
+    [{ ...entries, 'COMPOSE.yaml': entries[labels[1]] }, '项目包无效'],
+    [altered({ environments: [{ ...json.environments[0], files: ['missing.yml'] }] }), '项目包无效'],
+    [altered({ layouts: { 'service:ghost': { x: 1, y: 1 } } }), '项目包无效'],
+    [altered({ schemaVersion: 2 }), '项目包版本过新']
+  ]) {
+    await pick(page, pack(zipSync(bad)))
+    await page.getByRole('alert').filter({ hasText: reason }).waitFor()
+    await checkSource(raw)
+    await api.getByText('app:fixture-session-39').waitFor()
+  }
+  page.once('dialog', d => d.accept())
+  await pick(page, pack(blob))
+  await api.getByText('app:demo').waitFor()
+  await checkSource(text('compose.yaml'))
+  await api.getByLabel('已锁定').waitFor()
+  assert.deepEqual(await coords(), moved)
+  assert.ok(await button(page, '撤销').isDisabled())
+  await button(page, '服务 extra').waitFor()
+  assert.deepEqual(await group(page, '合并顺序').getByRole('button').allTextContents(), ['1compose.yaml', '2compose.dev.yaml'])
+  await button(group(page, '未分配'), 'notes.yml').waitFor()
+  await click(page, '会话变量')
+  await show(dialog, 'app.env')
+  for (const key of ['TAG', 'UNUSED']) assert.equal(await dialog.getByLabel('联调 ' + key, { exact: true }).inputValue(), '')
+  await click(dialog, '完成')
+  assert.equal(await (await tune()).inputValue(), 'off')
+  await click(dialog, '完成')
+  await click(page, '环境与保护')
+  assert.ok(await group(dialog, '生产').getByRole('checkbox').isChecked())
+  assert.equal(await group(dialog, '联调').getByLabel('检查预设').inputValue(), 'testPreset')
+  await click(dialog, '完成')
+  await page.getByRole('combobox', { name: '环境', exact: true }).selectOption('prod')
+  assert.deepEqual(await group(page, '合并顺序').getByRole('button').allTextContents(), ['1compose.yaml', '2compose.prod.yaml'])
+  assert.deepEqual(readFileSync(await download.path()), blob)
 }

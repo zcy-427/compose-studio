@@ -24,6 +24,24 @@ async function capture(page, name) {
   if (folder) await page.screenshot({ path: join(folder, name + '.png'), fullPage: true })
 }
 
+function sourceCheck(page) {
+  // Monaco renders only the visible lines and normalizes newlines for display.
+  return async expected => {
+    await page.waitForFunction(text => {
+      const lines = Array.from(document.querySelectorAll('.view-line'), line => line.textContent.replaceAll('\u00a0', ' '))
+      return lines.join('\n').trimEnd() === text
+    }, expected.replaceAll('\r\n', '\n').trimEnd(), { timeout: 5000 })
+  }
+}
+
+const scenarios = { relations, layout: layoutAndProfiles, export: safeDownloads, bundle: projectBundle }
+
+export function focused(page, name) {
+  assert.ok(Object.hasOwn(scenarios, name), 'unknown editor scenario')
+  page.setDefaultTimeout(8000)
+  return workbenchScenario(page, name, () => scenarios[name](page, sourceCheck(page)))
+}
+
 export function temporary(page) {
   return workbenchScenario(page, 'import', mark => editorJourney(page, mark))
 }
@@ -42,13 +60,7 @@ async function editorJourney(page, mark) {
   const paths = [prod, base, dev].map(fixture)
   const originals = paths.map(p => readFileSync(p, 'utf8'))
   const env = page.getByRole('combobox', { name: '环境', exact: true })
-  // Monaco renders only the visible lines and normalizes newlines for display.
-  const checkSource = async expected => {
-    await page.waitForFunction(text => {
-      const lines = Array.from(document.querySelectorAll('.view-line'), line => line.textContent.replaceAll('\u00a0', ' '))
-      return lines.join('\n').trimEnd() === text
-    }, expected.replaceAll('\r\n', '\n').trimEnd(), { timeout: 5000 })
-  }
+  const checkSource = sourceCheck(page)
   const layers = group(page, '合并顺序')
   const order = async expected => {
     await layers.waitFor()

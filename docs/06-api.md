@@ -4,7 +4,7 @@
 
 ## 1. 接口约定
 
-4.1 已实现会话、实例偏好和工作目录列表，其余接口为设计基线。浏览器访问自己的 Studio 实例，前缀 `/api/v1`，JSON 使用 lowerCamelCase，时间使用 UTC。下文 `P` 代表 `/projects/{projectId}`。资源 ID 为 UUID；文件和环境用项目内键。方法列中的 `P/…` 均在项目前缀下展开。
+已实现会话、实例偏好、工作目录列表和挂载项目发现与只读打开。其余接口为设计基线。浏览器访问自己的 Studio 实例，前缀 `/api/v1`，JSON 使用 lowerCamelCase，时间使用 UTC。下文 `P` 代表 `/projects/{projectId}`。资源 ID 为 UUID；文件和环境用项目内键。方法列中的 `P/…` 均在项目前缀下展开。
 
 - 同源会话使用 CSRF 防护，写请求提交当前令牌。统一密码只在建立访问会话时传入；本机或反向代理模式由部署配置决定。项目列表、文件、历史和备份均检查实例访问。禁止在请求日志记录正文、路径中的敏感值、密码和令牌。
 - 读取、更新返回 200，创建 201，无正文成功 204，异步受理 202 并返回任务 ID。列表为 `{items,nextCursor}`；以 cursor 续页，limit 默认 20、上限 100，按指定排序键及 ID 稳定分页。
@@ -33,12 +33,28 @@
 | PATCH /settings | expectedRevision、完整的 preferences | 4.1 只更新偏好。接口与保留策略待后续扩展，不能提交密钥、扩大挂载权限或改变访问认证。 |
 | GET /roots | 无 | id、name、mode、available，不暴露宿主绝对路径。 |
 
-以下目录扫描及项目接口属于后续设计。
+### 挂载项目发现与只读打开
+
+扫描和打开均使用当前会话与 CSRF 令牌。下例中的入口路径相对根目录，根目录自身为 `""`。
 
 | 方法与路径 | 请求 | 返回与约束 |
 |---|---|---|
-| POST /roots/{rootId}/scans | 可选 relativePath | 在授权范围内刷新项目和候选文件，报告歧义、未分配项及不可用目录。 |
-| GET /projects | rootId、q、可选 includeExcluded | 按入口返回摘要，包含项目 ID、目录、相对路径、权限、服务与文件数、最近修改时间；支持跨目录检索。 |
+| POST /roots/{rootId}/scans | 无正文 | 递归更新此根目录的文件名索引。返回 count（含候选目录）、incomplete（有未能遍历的子目录）。 |
+| GET /projects | 可选 rootId、q、cursor、limit | 按根目录名、根 ID、相对路径分页。q 按目录名或路径不区分大小写匹配。每项含 id、rootId、relativePath、name、mode、available、candidates、modifiedAt；候选文件名不代表已分配，不预读正文统计服务数。 |
+| POST P/open | rootId、relativePath、files | 按登记入口及文件名逐项复核，返回 id、rootId、relativePath、实际 mode 及请求顺序的 files（path、text）。RO 和 RW 均不授予编辑权。 |
+
+例如在开发目录打开 `team/dashboard`，只选择基础和开发覆盖：
+
+```json
+{"rootId":"f0016e6a-02ee-48be-a32e-ad161c67dabc","relativePath":"team/dashboard","files":["compose.yaml","compose.dev.yaml"]}
+```
+
+选择 1–50 个文件；数量或请求结构无效返回 400。入口失效、目标变化、越界、重复文件、超限或无法安全读取返回 409 `ENTRY_UNAVAILABLE`，不返回部分原文或系统路径。离线入口仍列出，不能打开。移除声明后不再列出或允许打开。
+
+### 后续项目管理设计
+
+| 方法与路径 | 请求 | 返回与约束 |
+|---|---|---|
 | POST /projects | name、kind、可选 rootId/relativePath、初始安全快照或 templateId 及非敏感参数 | 新建或导入独立工作副本，返回项目详情。发现已有项目时关联其入口，不覆盖原文。模板不合并到既有项目。 |
 | GET P | 挂载时指定 rootId 和入口相对路径 | id、name、kind、revision、metadata、入口权限、编辑状态及草稿摘要。 |
 | PATCH P | expectedRevision、name 或 metadata | 修改显示名、组合、布局或配置策略；返回新 revision，不直接改名或重写磁盘文件。 |

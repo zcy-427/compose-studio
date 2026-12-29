@@ -11,7 +11,7 @@ import '@xyflow/react/dist/style.css'
 
 export const serviceDrag = 'application/x-compose-studio-service'
 type Props = {
-  view: View; connect: (change: Connection) => void; edge: (link: Link) => void
+  readOnly: boolean; view: View; connect: (change: Connection) => void; edge: (link: Link) => void
   refactor: (names: string[], copy: boolean) => void
   add: (position: XYPosition) => void
   diagram: Diagram; t: Copy; selected?: string; disabled: boolean
@@ -89,7 +89,7 @@ function extend(items: Item[], previous: Layout, positions?: Layout) {
   return layout
 }
 
-export function Canvas({ refactor, view, connect, edge, add, diagram, t, selected, locate, disabled, visible,
+export function Canvas({ readOnly, refactor, view, connect, edge, add, diagram, t, selected, locate, disabled, visible,
   positions, move, anchors, remember, showInactive }: Props) {
   const [flow, setFlow] = useState<ReactFlowInstance<Card>>()
   const copied = useRef<string[]>([])
@@ -162,7 +162,7 @@ export function Canvas({ refactor, view, connect, edge, add, diagram, t, selecte
   }, [flow, ready, visible, focused?.id])
 
   if (initial) return <p className="canvas-message">{failed ? t.layoutFailed : t.drawing}</p>
-  const busy = disabled || !!request
+  const busy = disabled || !!request || readOnly
   const selectedIds = new Set(chosen.map(n => n.id))
   // Fixed card dimensions also belong to the controlled measurement. Omitting
   // them on a diagnostic refresh clears React Flow's handle bounds mid-gesture.
@@ -172,7 +172,7 @@ export function Canvas({ refactor, view, connect, edge, add, diagram, t, selecte
       id: item.id, position: drag[item.id] ?? current(item.id),
       type: 'resource', selected: selectedIds.has(item.id), draggable: !busy && !positions[item.id]?.locked,
       ...measured, measured,
-      data: { item, t, disabled: busy, locate, locked: !!positions[item.id]?.locked }
+      data: { item, t, disabled: disabled || !!request, locate, locked: !!positions[item.id]?.locked }
     }
   })
 
@@ -215,11 +215,11 @@ export function Canvas({ refactor, view, connect, edge, add, diagram, t, selecte
       refactor(copied.current, true)
     }
   }} onDragOver={e => {
-    if (disabled || !e.dataTransfer.types.includes(serviceDrag)) return
+    if (busy || !e.dataTransfer.types.includes(serviceDrag)) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'copy'
   }} onDrop={e => {
-    if (disabled || !flow || !e.dataTransfer.types.includes(serviceDrag)) return
+    if (busy || !flow || !e.dataTransfer.types.includes(serviceDrag)) return
     e.preventDefault()
     const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY })
     add({ x: p.x - 107, y: p.y - 48 })
@@ -237,7 +237,7 @@ export function Canvas({ refactor, view, connect, edge, add, diagram, t, selecte
         })
       }}
       onConnect={({ source, target }) => {
-        if (disabled) return
+        if (busy) return
         const from = diagram.items.find(n => n.id === source)
         const to = diagram.items.find(n => n.id === target)
         if (!from || !to || from.kind !== 'service') return

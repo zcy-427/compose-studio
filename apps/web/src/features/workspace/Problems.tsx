@@ -85,7 +85,7 @@ export function Problems({ state, t, project, env, close, locate, apply }: {
           {ref.service} {path(ref.fileId)}:{ref.line ?? 1}:{ref.column ?? 1}
         </button>)}
         {p.ignore && <button onClick={() => setIgnored([...ignored, p.ignore!])}>{t.ignore}</button>}
-        {p.fix && <button onClick={() => setPreview({ key: p.key, revision: report!.localRevision })}>{t.previewFix}</button>}
+        {!project.mount && p.fix && <button onClick={() => setPreview({ key: p.key, revision: report!.localRevision })}>{t.previewFix}</button>}
       </div>
       {preview?.key === p.key && preview.revision === report?.localRevision && p.fix && <>
         <b>{p.fix.service} · {p.fix.candidate.file.path}</b>
@@ -93,7 +93,7 @@ export function Problems({ state, t, project, env, close, locate, apply }: {
         <div className="panel-row"><button className="primary" onClick={() => apply(p.env, p.fix!.candidate)}>{t.applyFix}</button></div>
       </>}
     </div>)}
-    {environment && <details><summary>{t.optimizeRules}</summary>
+    {!project.mount && environment && <details><summary>{t.optimizeRules}</summary>
       <div className="entries">{optimizations.map(k => <label key={k}>{t[k]}
         <select value={rules[environment]?.[k] ?? ''} onChange={e => setRules({ ...rules,
           [environment]: { ...rules[environment], [k]: e.target.value || undefined } })}>

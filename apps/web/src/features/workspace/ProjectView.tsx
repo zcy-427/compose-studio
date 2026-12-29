@@ -54,6 +54,7 @@ function useAnalysis(files: Project['files'], common: Project['common'], environ
 }
 
 export default function ProjectView({ project, dark, t, dirty, heading, importer }: Props) {
+  const readOnly = !!project.mount
   const [history, setHistory] = useState(() => start(project))
   const [group, setGroup] = useState<{ names: string[]; copy: boolean }>()
   const [adding, setAdding] = useState<{ position?: XYPosition }>()
@@ -106,7 +107,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const service = result?.diagram?.items.find(item => item.id === selected && item.kind === 'service')
   const destination = privateTarget(draft, env)
   const target = files.find(f => f.id === destination)?.path ?? t.newLayer
-  const add = <button className="add-service" aria-label={t.addService} title={t.addService + ' · ' + target}
+  const add = !readOnly && <button className="add-service" aria-label={t.addService} title={t.addService + ' · ' + target}
     disabled={!result?.diagram} draggable={!!result?.diagram} onClick={() => setAdding({})}
     onDragStart={e => {
       e.dataTransfer.setData(serviceDrag, 'service')
@@ -117,9 +118,9 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const settingsChanged = environments.some(({ id }) =>
     JSON.stringify(enabled[id] ?? []) !== JSON.stringify(project.restored?.enabled[id] ?? []) ||
     JSON.stringify(diagnostics.rules[id] ?? {}) !== JSON.stringify(project.restored?.rules[id] ?? {}))
-  const changed = settingsChanged || (project.restored ? session !== project.restored.session : !!Object.keys(session).length) ||
+  const changed = !readOnly && (settingsChanged || (project.restored ? session !== project.restored.session : !!Object.keys(session).length) ||
     JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) || !!modified.length ||
-    positions !== history.initial.positions
+    positions !== history.initial.positions)
   useEffect(() => {
     dirty(changed)
     if (!changed) return
@@ -226,7 +227,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
-        setNotice(true)
+        if (!readOnly) setNotice(true)
       }
       if (e.key === 'Escape' && scopeOpen) { setScopeOpen(false); return }
       if (e.key === 'Escape' && (e.target as Element).closest('.canvas-tools')) return
@@ -273,7 +274,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
             onChange={e => setShowInactive(e.target.checked)}/>{t.showInactive}</label>
         </div>}
       </div>}
-      <div className="history-tools">
+      {!readOnly && <div className="history-tools">
         {!sidebar && add}
         <button title={t.protection} aria-label={t.protection} onClick={() => setShowProtection(true)}
           className={protection.pending?.length ? 'warning' : ''}>
@@ -285,7 +286,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
           onClick={() => travel(history.index + 1)}><Redo2 size={17}/></button>
         <button aria-label={t.history} title={t.history} aria-expanded={showHistory}
           onClick={() => setShowHistory(!showHistory)}><History size={17}/></button>
-      </div>
+      </div>}
       <div className="modes">
         {(Object.keys(modes) as Mode[]).map(key => {
           const Icon = modes[key]
@@ -307,9 +308,9 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         {list(t.unassigned, unused)}
       </nav>}
       <div className="canvas-pane" aria-label={t.canvas} role="region" inert={mode === 'code'} aria-hidden={mode === 'code'}>
-        {diagram ? <Canvas refactor={(names, copy) => setGroup({ names, copy })} add={position => setAdding({ position })} diagram={diagram} selected={selected} locate={locate} disabled={!result?.diagram}
+        {diagram ? <Canvas readOnly={readOnly} refactor={(names, copy) => setGroup({ names, copy })} add={position => setAdding({ position })} diagram={diagram} selected={selected} locate={locate} disabled={!result?.diagram}
           view={relations ? view : 'overview'} connect={showRelations} edge={link =>
-            link.edit ? showRelations(link.edit) : source(link.ref.fileId, link.ref)}
+            !readOnly && link.edit ? showRelations(link.edit) : source(link.ref.fileId, link.ref)}
           positions={positions} anchors={anchors} remember={setAnchors} showInactive={showInactive}
           move={(kind, items, patch) => {
             setHistory(h => changeLayout(h, env.id, kind, items, patch))
@@ -324,13 +325,14 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
             <FileCode2 size={16}/><bdi>{current.path}</bdi>
             {modified.includes(current) && <i title={t.changed} aria-label={t.changed}/>}
           </button>
-          <button aria-pressed={!!properties} disabled={!service} onClick={() => setTab('properties')}>{t.properties}</button>
-          <button aria-pressed={!!relations} disabled={!result?.diagram} onClick={() => showRelations()}>{t.relations}</button>
+          {!readOnly && <><button aria-pressed={!!properties} disabled={!service} onClick={() => setTab('properties')}>{t.properties}</button>
+          <button aria-pressed={!!relations} disabled={!result?.diagram} onClick={() => showRelations()}>{t.relations}</button></>}
           <button aria-pressed={visibleMerged} disabled={!result?.rows} onClick={() => setTab('merged')}>{t.merged}</button>
         </div>
         <div className="code-body" hidden={visibleMerged || !!properties || !!relations}>
-          <SourceEditor file={current} dark={dark} jump={jump} focus={mode === 'code' && !visibleMerged && !properties && !relations}
+          <SourceEditor readOnly={readOnly} file={current} dark={dark} jump={jump} focus={mode === 'code' && !visibleMerged && !properties && !relations}
             select={setCursor} change={(id, text, before, after) => {
+              if (readOnly) return
               const time = performance.now()
               setHistory(h => typeCode(h, env.id, id, text, before, after, time))
               setNotice(false)
@@ -417,13 +419,14 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         onClick={() => source(ref.fileId, ref)} title={facts.services.join(', ')}>
         <AlertTriangle size={15}/>{t.portConflict} · {facts.published}/{facts.protocol}
       </button>)}
-      {cycle && <button className="warning" onClick={() => { setView('overview'); showRelations() }}>
+      {cycle && !readOnly && <button className="warning" onClick={() => { setView('overview'); showRelations() }}>
         <AlertTriangle size={15}/>{t.cycle}
       </button>}
       {stale && mode === 'code' && <span className="warning">{t.stale}</span>}
       {cursor?.fileId === active && !visibleMerged && !properties && !relations && <span aria-label={t.location}>{cursor.line}:{cursor.column}</span>}
-      <button aria-label={t.variables} onClick={() => setShowVariables(true)}><Braces size={15}/>{t.variables}</button>
-      <span>{notice ? t.temporaryEdit : t.temporary}</span>
+      {!readOnly && <button aria-label={t.variables} onClick={() => setShowVariables(true)}><Braces size={15}/>{t.variables}</button>}
+      {project.mount ? <span>{[project.mount.rootName, project.mount.relativePath].filter(Boolean).join(' / ')}
+        {' · '}{t.mountMode}: {t[project.mount.mode]}</span> : <span>{notice ? t.temporaryEdit : t.temporary}</span>}
     </div>
   </div>
 }

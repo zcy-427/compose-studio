@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { seed, mounted } from './mounted.mjs'
 import { narrowExample, temporary } from './temporary.mjs'
 import { diagnostics, verifyInputs } from './preflight.mjs'
 
@@ -90,13 +91,9 @@ ${build ? '    image: ' + image : ''}
         source: ${mount('access')}
         target: /run/secrets/access
         read_only: true
-      - type: bind
-        source: ${mount('empty')}
-        target: /workspace/limited
-        read_only: true
-    tmpfs:
-      - /workspace/dev:mode=1777
-      - /workspace/prod:mode=1777
+      - fixtures:/workspace/dev
+      - fixtures:/workspace/limited:ro
+${mode === 'password' ? '' : '    tmpfs: [/workspace/prod:mode=1777]'}
 ${mode === 'proxy' ? `  gateway:
     image: nginx:1.27-alpine
     depends_on: [studio]
@@ -106,6 +103,8 @@ ${mode === 'proxy' ? `  gateway:
         source: ${mount('nginx.conf')}
         target: /etc/nginx/nginx.conf
         read_only: true` : ''}
+volumes:
+  fixtures:
 networks:
   default:
     driver_opts:
@@ -163,7 +162,6 @@ try {
   }
   browser = await chromium.launch()
   writeFileSync(envFile, '')
-  mkdirSync(join(dir, 'empty'))
   if (build) {
     stage = 'Compose configuration and test images'
     console.log('Checking Compose and preparing database and proxy images…')
@@ -249,6 +247,10 @@ try {
   console.log('Service and database recovery OK')
 
   await start('local')
+  stage = 'mount fixtures'
+  compose('exec','-T','--user','0','studio','chmod','0777','/workspace/dev')
+  const fixture = script => compose('exec','-T','studio','sh','-ec',script)
+  fixture(seed)
   const other = await local()
   await show(other, 'Workspace')
   assert.deepEqual(await json(other, 'settings'), saved)
@@ -260,6 +262,9 @@ try {
   for (const root of roots) assert.deepEqual(Object.keys(root).sort(),['available','id','mode','name'])
   await show(other,'开发')
   await show(other,'Offline')
+  const offlineEntry = await mounted(other, roots, fixture, api, label => { stage = label })
+  checkLogs('fictional-outside-data','fictional-env-data')
+  console.log('Mounted search, selection, read-only aliases and boundary checks OK')
   await other.close()
   console.log('New browser, persistence and mount permissions OK')
 
@@ -268,6 +273,8 @@ try {
   await show(locked,'实例密码')
   await rejected(await locked.request.get(api('settings')))
   await rejected(await locked.request.get(api('roots')))
+  await rejected(await locked.request.get(api('projects')))
+  await rejected(await locked.request.post(api('projects/' + offlineEntry.id + '/open'), {data:{}}))
   const unlock = async value => {
     await locked.locator('input').fill(value)
     await click(locked, '解锁工作空间')
@@ -276,6 +283,17 @@ try {
   await show(locked,'密码错误或会话已失效，请重试。')
   await unlock(password)
   await show(locked, 'Workspace')
+  stage = 'offline mount'
+  const offline = (await json(locked,'projects?rootId=' + roots[1].id)).items
+  assert.equal(offline.length, 1)
+  assert.equal(offline[0].id, offlineEntry.id)
+  assert.equal(offline[0].available, false)
+  const auth = {'X-CSRF-TOKEN':(await json(locked,'session')).csrfToken}
+  assert.equal((await locked.request.post(api('projects/' + offlineEntry.id + '/open'), {
+    headers:auth, data:{rootId:roots[1].id,relativePath:'edge',files:['stack.yml']}
+  })).status(),409)
+  await locked.locator('.mount-entry').filter({hasText:'edge'}).getByText(/Offline/).waitFor()
+  stage = 'password sessions'
   await click(locked, 'Open example')
   await show(locked, 'Merged services · web, api')
   const stranger = await local()

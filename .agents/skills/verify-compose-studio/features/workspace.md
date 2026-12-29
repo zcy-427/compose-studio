@@ -8,10 +8,11 @@
 - `workspace-guide`：展开部署端添加目录的指南。
 - `workspace-refresh`：刷新后显示服务器返回的目录。
 - `workspace-mounts`：显示生效权限和不可用目录。
+- `workspace-projects`：搜索嵌套项目，确认非标准文件后按当前入口只读打开。
 
 ## How to get to it (user POV)
 
-打开工作台首页 → 工作空间 → 工作目录。无目录时点“如何添加目录”；目录区右上角点“刷新”。已配置挂载时，在同一位置看目录表。
+打开工作台首页 → 工作空间 → 工作目录。无目录时点“如何添加目录”；目录区右上角点“刷新”。已配置挂载时，在同一位置看目录表。挂载项目区搜索名称或相对路径 → 只读打开或分配文件 → 确认组合 → 查看原文和合并结果。
 
 ## Driving it with Playwright
 
@@ -21,6 +22,7 @@ Preconditions: 取证脚本从空卷无挂载启动；目录表使用实例脚�
 - **指南。** `page.getByText('如何添加目录', {exact:true}).click()` 后，`02-guide` 应显示目录声明、只读挂载示例和重建命令。仅检查文本，不执行命令。
 - **刷新。** 点击角色为 button 的“刷新”，查看 `proof.jsonl` 中 `GET /api/v1/roots?cursor=0` 对应的 200 和零条记录；页面仍是空状态。
 - **挂载。** 运行 `npm run verify`。新浏览器重开时检查“开发”和 Offline 可见，接口按序为开发 RW 可用、生产 RO 可用、Limited RO 可用、Offline RO 不可用。以 `New browser, persistence and mount permissions OK` 为证。若改动涉及表格文案，还需在关闭该页前按行检查 Limited 显示 Read only，Offline 权限为破折号、状态为 Offline。
+- **挂载项目。** 完整回归中的 [mounted.mjs](../../../../apps/web/tests/mounted.mjs) 在隔离卷核对搜索、取消、显式选择、只读别名、越界和扫描后替换链接。查看 `40-discovery`、`40-combination`、`40-inspect`。切换密码模式时撤下生产挂载，确认原入口仍可见但不能打开。
 
 ## Gotchas
 

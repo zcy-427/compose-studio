@@ -6,7 +6,7 @@ export type Layout = Record<string, XYPosition & { locked?: boolean }>
 export type LayoutAction = 'moveNode' | 'arrange' | 'lockNodes' | 'unlockNodes'
 type Snapshot = { project: Project; positions: Layout }
 type Step = {
-  kind: 'editRelation' | 'createService' | 'typeCode' | LayoutAction | 'editProperty' | 'createLayer'
+  kind: 'refactor' | 'editRelation' | 'createService' | 'typeCode' | LayoutAction | 'editProperty' | 'createLayer'
   name: string; env: string; affected: string[]
   before: Range; after: Range; state: Snapshot; time?: number
 }
@@ -80,4 +80,19 @@ export function changeLayout(history: Timeline, env: string, kind: LayoutAction,
   const name = items.map(n => n.name).join(', ')
   return append(history, { kind, name, env, affected: [env], before: point, after: point,
     state: { ...state, positions } })
+}
+
+export function replaceFiles(history: Timeline, env: string, files: Project['files'], name: string, renamed?: [string, string]) {
+  const { project, positions } = snapshot(history)
+  const changed = files.filter((f, i) => f.text !== project.files[i]?.text)
+  if (!changed.length) return history
+  const affected = project.environments.filter(e => changed.some(f => e.fileIds.includes(f.id))).map(e => e.id)
+  const point = { fileId: changed[0].id, start: 0, end: 0 }
+  const next = { ...positions }
+  if (renamed && next['service:' + renamed[0]]) {
+    next['service:' + renamed[1]] = next['service:' + renamed[0]]
+    delete next['service:' + renamed[0]]
+  }
+  return append(history, { env, name, affected, kind: 'refactor', before: point, after: point,
+    state: { project: { ...project, files }, positions: next } })
 }

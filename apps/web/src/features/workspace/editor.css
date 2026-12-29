@@ -192,3 +192,24 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
   .editor-status span:first-child { max-width: 78% }
   .editor-status button { white-space: normal; max-width: 100%; flex-wrap: wrap; gap: 4px }
 }
+
+.studio-panel { width: min(690px, 95vw) }
+.studio-panel .import-body { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) }
+.studio-panel h3 { font-size: 15px; margin: 0 }
+.studio-panel input { margin: 0; min-width: 0; border-color: var(--line) }
+.studio-panel input[type=checkbox] { width: auto; accent-color: var(--accent) }
+.studio-panel label, .panel-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
+.studio-panel label { width: auto }
+.panel-row > input:not([type=checkbox]), .panel-row > select { flex: 1; min-width: 100px }
+.panel-row > button[aria-pressed=true] { color: var(--accent); background: var(--soft) }
+.studio-panel .entries { display: grid; gap: 9px }
+.studio-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--soft); padding: 12px;
+  border-radius: 6px; font-size: 13px; line-height: 1.6; margin: 0; max-height: 40vh; overflow: auto }
+.studio-panel footer { flex-shrink: 0 }
+.studio-panel summary { color: var(--accent) }
+.studio-panel summary + * { margin-top: 8px }
+.canvas-tools .refactor { color: var(--accent) }
+@media (max-width: 550px) {
+  .canvas-tools { max-width: calc(100% - 24px); flex-wrap: wrap }
+  .canvas-tools > button { padding: 7px }
+}

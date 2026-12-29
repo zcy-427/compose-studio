@@ -10,6 +10,8 @@ import { atSource, type Analysis, type Diagram, type Item, type Range, type Conn
 import { Relations } from './Relations'
 import { Properties } from './Properties'
 import { start, snapshot, applyProperty, changeLayout, typeCode, type Layout } from './history'
+import { Refactor } from './Refactor'
+import { replaceFiles } from './history'
 import './editor.css'
 
 type Props = {
@@ -48,6 +50,7 @@ function useAnalysis(files: Project['files'], environment: Environment, profiles
 
 export default function ProjectView({ project, dark, t, dirty, heading, importer }: Props) {
   const [history, setHistory] = useState(() => start(project))
+  const [group, setGroup] = useState<{ names: string[]; copy: boolean }>()
   const [adding, setAdding] = useState<{ position?: XYPosition }>()
   const [showHistory, setShowHistory] = useState(false)
   const [anchors, setAnchors] = useState<Layout>({})
@@ -188,7 +191,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const properties = tab === 'properties' && service
   return <div className="editor" tabIndex={-1} ref={surface}
     onKeyDownCapture={e => {
-      if (adding) return
+      if (adding || (e.target as Element).closest('dialog')) return
       if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) {
         // Keep native editing inside a not-yet-applied property input.
         if ((e.target as Element).closest('.properties input, .canvas-tools input')) return
@@ -274,7 +277,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         {list(t.unassigned, unused)}
       </nav>}
       <div className="canvas-pane" aria-label={t.canvas} role="region" inert={mode === 'code'} aria-hidden={mode === 'code'}>
-        {diagram ? <Canvas add={position => setAdding({ position })} diagram={diagram} selected={selected} locate={locate} disabled={!result?.diagram}
+        {diagram ? <Canvas refactor={(names, copy) => setGroup({ names, copy })} add={position => setAdding({ position })} diagram={diagram} selected={selected} locate={locate} disabled={!result?.diagram}
           view={relations ? view : 'overview'} connect={showRelations} edge={link =>
             link.edit ? showRelations(link.edit) : source(link.ref.fileId, link.ref)}
           positions={positions} anchors={anchors} remember={setAnchors} showInactive={showInactive}
@@ -327,6 +330,12 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         </div>}
       </div>
     </div>
+    {group && result?.diagram && <Refactor project={draft} env={env} initial={group} t={t} diagram={result.diagram}
+      close={() => setGroup(undefined)} apply={(plan, renamed) => {
+        setHistory(h => replaceFiles(h, env.id, plan.files, t.refactor, renamed))
+        setGroup(undefined)
+        source(plan.files.find(f => plan.changed.includes(f.path))!.id)
+      }}/>}
     {adding && <AddService t={t} env={env} project={draft} names={result?.services ?? []}
       cancel={() => setAdding(undefined)} create={(name, candidate) => {
         const before = { fileId: active, start: cursor?.fileId === active ? cursor.offset : 0, end: cursor?.fileId === active ? cursor.offset : 0 }

@@ -19,3 +19,5 @@ export type {
   EnvironmentInput, Evaluation, EvaluationIssue, FieldSource, Origin,
   VariableBinding, VariableScope, Value
 } from './model.ts'
+export { previewRefactor } from './refactor.ts'
+export type { Refactor, Batch } from './refactor.ts'

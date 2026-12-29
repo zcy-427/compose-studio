@@ -166,6 +166,8 @@ export async function temporary(page) {
     await serviceEditor(page, checkSource)
     await relations(page, checkSource)
     await layoutAndProfiles(page, checkSource)
+    page.once('dialog', d => d.accept()) // replace the deliberately rearranged layout
+    await serviceGroup(page, checkSource)
     assert.deepEqual(unexpected, [])
     assert.deepEqual(exceptions, [], 'uncaught exceptions in the workbench')
   } catch (error) {
@@ -821,4 +823,37 @@ volumes:
   assert.deepEqual(vertical[0], initial[0])
   assert.deepEqual(vertical[3], initial[3])
   await checkSource(chain)
+}
+
+export async function serviceGroup(page, checkSource) {
+  const raw = 'services:\n  web: {image: client, depends_on: [db], ports: ["8080:80"]}\n  db: {image: store, volumes: ["data:/db"]}\nvolumes:\n  data: {}\n'
+  await pick(page, yaml('group.yaml', raw))
+  await checkSource(raw)
+  await button(page, '服务 web').click()
+  await click(page, '重构服务')
+  const box = page.getByRole('dialog')
+  await click(box, '复制服务')
+  await box.locator('summary').click()
+  await box.getByRole('checkbox', { name: 'db' }).check()
+  await show(box, 'data → data-copy')
+  await show(box, 'web · 8080 → 8081')
+  await capture(page, '27-copy')
+  await click(box, '应用修改')
+  await button(page, '服务 web-copy').waitFor()
+  await click(page, '撤销')
+  await checkSource(raw)
+  const ten = 'services:\n' + Array.from({ length: 10 }, (_, i) =>
+    '  app' + i + ': {restart: ' + (i < 7 ? 'always' : '"${MODE:-always}"') + '}').join('\n')
+  await pick(page, yaml('ten.yaml', ten))
+  await click(page, '服务 app0')
+  await click(page, '重构服务')
+  await click(box, '批量编辑')
+  await box.locator('summary').click()
+  for (let i = 1; i < 10; i++) await box.getByRole('checkbox', { name: 'app' + i }).check()
+  await box.getByLabel('新值').fill('unless-stopped')
+  await click(box, '仅选择可应用项 · 7')
+  await click(box, '应用修改')
+  await checkSource(ten.replaceAll('restart: always', 'restart: "unless-stopped"'))
+  await click(page, '撤销')
+  await checkSource(ten)
 }

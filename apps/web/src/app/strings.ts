@@ -1,5 +1,10 @@
 export const messages = {
   'zh-CN': {
+    safeOnly: '仅选择可应用项',
+    refactor: '重构服务', batch: '批量编辑', duplicateGroup: '复制服务', deleteGroup: '删除服务', renameGroup: '跨文件改名',
+    independent: '创建独立卷（不复制数据）', reuse: '复用原卷', omit: '移除可写卷挂载', kept: '保留网络和卷',
+    mixed: '混合值', field: '修改属性', variable: '变量', newValue: '新值', labels: '标签', overwrite: '覆盖同名项',
+    suspects: '以下位置可能包含引用，保留原文，请逐项核对', writable: '可写命名卷',
     arrange: '重排布局', vertical: '纵向布局', horizontal: '横向布局', byNetwork: '按网络分组',
     selectionOnly: '仅重排选区', lockNodes: '锁定节点', unlockNodes: '解锁节点', lockedNode: '已锁定',
     searchNodes: '搜索节点', boxSelect: '框选', noMatches: '未找到节点', selectedNodes: '已选',
@@ -66,6 +71,11 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    safeOnly: 'Select eligible only',
+    refactor: 'Refactor services', batch: 'Bulk edit', duplicateGroup: 'Duplicate services', deleteGroup: 'Delete services', renameGroup: 'Rename across files',
+    independent: 'New volumes (no data copied)', reuse: 'Reuse volumes', omit: 'Omit writable mounts', kept: 'Keep networks and volumes',
+    mixed: 'Mixed', field: 'Property', variable: 'Variable', newValue: 'New value', labels: 'Labels', overwrite: 'Overwrite existing',
+    suspects: 'Possible references left unchanged for review', writable: 'Writable named volumes',
     arrange: 'Arrange', vertical: 'Top to bottom', horizontal: 'Left to right', byNetwork: 'Group by network',
     selectionOnly: 'Selection only', lockNodes: 'Lock nodes', unlockNodes: 'Unlock nodes', lockedNode: 'Locked',
     searchNodes: 'Find nodes', boxSelect: 'Box select', noMatches: 'No matches', selectedNodes: 'Selected',

@@ -6,11 +6,12 @@ import type { Arrangement } from './layout'
 
 type Props = {
   t: Copy; items: Item[]; count: number; locked: boolean; box: boolean
+  refactor?: () => void
   selectBox: () => void; toggleLock: () => void; find: (item: Item) => void
   arrange: (mode: Arrangement, partial: boolean) => void
 }
 
-export function CanvasTools({ t, items, count, locked, box, selectBox, toggleLock, find, arrange }: Props) {
+export function CanvasTools({ refactor, t, items, count, locked, box, selectBox, toggleLock, find, arrange }: Props) {
   const [menu, setMenu] = useState<'search' | 'arrange'>()
   const [partial, setPartial] = useState(false)
   const [query, setQuery] = useState('')
@@ -34,6 +35,7 @@ export function CanvasTools({ t, items, count, locked, box, selectBox, toggleLoc
       setPartial(count > 1)
       setMenu(menu === 'arrange' ? undefined : 'arrange')
     }}>{t.arrange}<ChevronDown size={14}/></button>
+    {refactor && <button className="refactor" onClick={refactor}>{t.refactor}</button>}
     {count > 1 && <span>{t.selectedNodes} {count}</span>}
     {menu === 'search' && <div className="tool-menu">
       <input autoFocus type="search" aria-label={t.searchNodes} placeholder={t.searchNodes}

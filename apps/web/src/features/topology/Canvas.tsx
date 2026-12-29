@@ -12,6 +12,7 @@ import '@xyflow/react/dist/style.css'
 export const serviceDrag = 'application/x-compose-studio-service'
 type Props = {
   view: View; connect: (change: Connection) => void; edge: (link: Link) => void
+  refactor: (names: string[], copy: boolean) => void
   add: (position: XYPosition) => void
   diagram: Diagram; t: Copy; selected?: string; disabled: boolean
   anchors: Layout; remember: (layout: Layout) => void; positions: Layout; showInactive: boolean
@@ -88,9 +89,10 @@ function extend(items: Item[], previous: Layout, positions?: Layout) {
   return layout
 }
 
-export function Canvas({ view, connect, edge, add, diagram, t, selected, locate, disabled, visible,
+export function Canvas({ refactor, view, connect, edge, add, diagram, t, selected, locate, disabled, visible,
   positions, move, anchors, remember, showInactive }: Props) {
   const [flow, setFlow] = useState<ReactFlowInstance<Card>>()
+  const copied = useRef<string[]>([])
   const [drag, setDrag] = useState<Layout>({})
   const [zoom, setZoom] = useState(100)
   const container = useRef<HTMLDivElement>(null)
@@ -199,7 +201,15 @@ export function Canvas({ view, connect, edge, add, diagram, t, selected, locate,
       markerEnd: link.kind === 'dependency' ? { type: MarkerType.ArrowClosed, color } : undefined
     }
   }).filter(e => coordinates.has(e.source) && coordinates.has(e.target))
-  return <div className="diagram" ref={container} onDragOver={e => {
+  const names = chosen.filter(n => n.kind === 'service').map(n => n.name)
+  return <div className="diagram" ref={container} onKeyDown={e => {
+    if (busy || !(e.ctrlKey || e.metaKey) || (e.target as Element).closest('input')) return
+    if (e.key.toLowerCase() === 'c' && names.length) { e.preventDefault(); copied.current = names }
+    if (e.key.toLowerCase() === 'v' && copied.current.length) {
+      e.preventDefault()
+      refactor(copied.current, true)
+    }
+  }} onDragOver={e => {
     if (disabled || !e.dataTransfer.types.includes(serviceDrag)) return
     e.preventDefault()
     e.dataTransfer.dropEffect = 'copy'
@@ -239,7 +249,7 @@ export function Canvas({ view, connect, edge, add, diagram, t, selected, locate,
       <Background gap={18} size={1.15} color="var(--line)"/>
     </ReactFlow>
     {!busy && !!items.length && <CanvasTools t={t} items={items} box={box} selectBox={() => setBox(!box)}
-      count={chosen.length} locked={locked}
+      refactor={names.length ? () => refactor(names, false) : undefined} count={chosen.length} locked={locked}
       find={item => {
         setSelection([item.id])
         const { x, y } = current(item.id)

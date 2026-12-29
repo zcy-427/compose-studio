@@ -1,3 +1,4 @@
+import { workbenchScenario } from './failure.mjs'
 import assert from 'node:assert/strict'
 import { unzipSync, zipSync } from 'fflate'
 import { readFileSync } from 'node:fs'
@@ -23,7 +24,11 @@ async function capture(page, name) {
   if (folder) await page.screenshot({ path: join(folder, name + '.png'), fullPage: true })
 }
 
-export async function temporary(page) {
+export function temporary(page) {
+  return workbenchScenario(page, 'import', mark => editorJourney(page, mark))
+}
+
+async function editorJourney(page, mark) {
   page.setDefaultTimeout(8000)
   const unexpected = []
   const exceptions = []
@@ -153,41 +158,49 @@ export async function temporary(page) {
   await page.reload()
   await show(page, '尚未授权工作目录')
   assert.equal(await page.getByRole('button', {name: /继续打开/}).count(), 0)
-  try {
-    await linkedEditor(page)
-    await page.reload()
-    await show(page, '尚未授权工作目录')
-    unexpected.length = 0
-    await propertyEditor(page, checkSource, order)
-    assert.deepEqual(paths.map(p => readFileSync(p, 'utf8')), originals)
-    assert.deepEqual(unexpected, [])
-    await page.reload()
-    await show(page, '尚未授权工作目录')
-    unexpected.length = 0
-    await serviceEditor(page, checkSource)
-    await relations(page, checkSource)
-    await layoutAndProfiles(page, checkSource)
-    page.once('dialog', d => d.accept()) // replace the deliberately rearranged layout
-    await serviceGroup(page, checkSource)
-    await protectedChanges(page, checkSource)
-    page.once('dialog', d => d.accept())
-    await sessionVariables(page, checkSource)
-    page.once('dialog', d => d.accept())
-    await problemFix(page, checkSource)
-    await safeDownloads(page, checkSource)
-    page.once('dialog', d => d.accept())
-    await projectBundle(page, checkSource)
-    assert.deepEqual(unexpected, [])
-    assert.deepEqual(exceptions, [], 'uncaught exceptions in the workbench')
-  } catch (error) {
-    const line = error.stack?.match(/temporary\.mjs:(\d+)/)?.[1]
-    if (line) console.error('Workbench scenario: temporary.mjs line ' + line)
-    await capture(page, 'editor-failure')
-    throw error
-  }
+  mark('linkedEditor')
+  await linkedEditor(page)
+  await page.reload()
+  await show(page, '尚未授权工作目录')
+  unexpected.length = 0
+  mark('propertyEditor')
+  await propertyEditor(page, checkSource, order)
+  assert.deepEqual(paths.map(p => readFileSync(p, 'utf8')), originals)
+  assert.deepEqual(unexpected, [])
+  await page.reload()
+  await show(page, '尚未授权工作目录')
+  unexpected.length = 0
+  mark('serviceEditor')
+  await serviceEditor(page, checkSource)
+  mark('relations')
+  await relations(page, checkSource)
+  mark('layoutAndProfiles')
+  await layoutAndProfiles(page, checkSource)
+  page.once('dialog', d => d.accept()) // replace the deliberately rearranged layout
+  mark('serviceGroup')
+  await serviceGroup(page, checkSource)
+  mark('protectedChanges')
+  await protectedChanges(page, checkSource)
+  page.once('dialog', d => d.accept())
+  mark('sessionVariables')
+  await sessionVariables(page, checkSource)
+  page.once('dialog', d => d.accept())
+  mark('problemFix')
+  await problemFix(page, checkSource)
+  mark('safeDownloads')
+  await safeDownloads(page, checkSource)
+  page.once('dialog', d => d.accept())
+  mark('projectBundle')
+  await projectBundle(page, checkSource)
+  assert.deepEqual(unexpected, [])
+  assert.deepEqual(exceptions, [], 'uncaught exceptions in the workbench')
 }
 
-export async function narrowExample(page) {
+export function narrowExample(page) {
+  return workbenchScenario(page, 'narrowExample', () => narrowJourney(page))
+}
+
+async function narrowJourney(page) {
   await page.setViewportSize({width:390,height:844})
   await click(page, 'Open example')
   await show(page, 'Merged services · web, api')

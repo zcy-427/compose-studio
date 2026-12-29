@@ -167,3 +167,12 @@ test('rework resumes after redraft and push without recreating the PR or reusing
   await execute('finish', '--approved')
   assert.deepEqual(writes.slice(3), ['ready', 'merge', 'merge-comment', 'close'])
 })
+
+test('PR metadata cannot replace either verification round', () => {
+  const metadata = { ...check(ready), name: 'PR metadata' }
+  for (const list of [[metadata], [check(draft), metadata], [metadata, check(ready)]]) {
+    assert.throws(() => checks({ ...pr, statusCheckRollup: list }, readyAt, run))
+  }
+  assert.deepEqual(checks({ ...pr, statusCheckRollup: [...pr.statusCheckRollup, metadata] }, readyAt, run),
+    { draft, ready })
+})

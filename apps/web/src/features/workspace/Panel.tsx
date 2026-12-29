@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { Copy } from '../../app/strings'
 
-export function Panel({ title, children, actions, close, t }: {
-  title: string; children: ReactNode; actions?: ReactNode; close: () => void; t: Copy
+export function Panel({ title, children, actions, close, t, dismiss }: {
+  title: string; dismiss?: string; children: ReactNode; actions?: ReactNode; close: () => void; t: Copy
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -15,6 +15,6 @@ export function Panel({ title, children, actions, close, t }: {
       <h2>{title}</h2>
       {children}
     </div>
-    <footer><button onClick={close}>{t.cancel}</button>{actions}</footer>
+    <footer><button onClick={close}>{dismiss ?? t.cancel}</button>{actions}</footer>
   </dialog>
 }

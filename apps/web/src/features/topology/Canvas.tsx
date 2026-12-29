@@ -164,12 +164,17 @@ export function Canvas({ refactor, view, connect, edge, add, diagram, t, selecte
   if (initial) return <p className="canvas-message">{failed ? t.layoutFailed : t.drawing}</p>
   const busy = disabled || !!request
   const selectedIds = new Set(chosen.map(n => n.id))
-  const nodes: Card[] = items.map(item => ({
-    id: item.id, position: drag[item.id] ?? current(item.id),
-    type: 'resource', selected: selectedIds.has(item.id), draggable: !busy && !positions[item.id]?.locked,
-    width: 214, height: item.kind === 'service' ? 96 : 68,
-    data: { item, t, disabled: busy, locate, locked: !!positions[item.id]?.locked }
-  }))
+  // Fixed card dimensions also belong to the controlled measurement. Omitting
+  // them on a diagnostic refresh clears React Flow's handle bounds mid-gesture.
+  const nodes: Card[] = items.map(item => {
+    const measured = { width: 214, height: item.kind === 'service' ? 96 : 68 }
+    return {
+      id: item.id, position: drag[item.id] ?? current(item.id),
+      type: 'resource', selected: selectedIds.has(item.id), draggable: !busy && !positions[item.id]?.locked,
+      ...measured, measured,
+      data: { item, t, disabled: busy, locate, locked: !!positions[item.id]?.locked }
+    }
+  })
 
   function moving(nodes: Card[]) {
     return Object.fromEntries(nodes.filter(n => !positions[n.id]?.locked).map(n => [n.id, n.position]))

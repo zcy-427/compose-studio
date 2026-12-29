@@ -1,5 +1,10 @@
 export const messages = {
   'zh-CN': {
+    protection: '环境与保护', protect: '保护环境', testPreset: '测试', checkPolicy: '检查预设', unprotect: '确认解除保护？',
+    renameEnv: '改名', done: '完成', pendingReview: '待确认差异', noPending: '没有待确认差异。',
+    unknownImpact: '影响未知，请核对修改前后的源文。', acceptChanges: '应用变更', discardChanges: '放弃待应用变更',
+    linkedChanges: '变更有关联或无法安全拆分。请在代码或历史中处理，草稿已保留。',
+    discardConfirm: '确认放弃所列差异？共享文件会同时影响其他环境。', recommendProtection: '建议为生产环境开启保护。',
     safeOnly: '仅选择可应用项',
     refactor: '重构服务', batch: '批量编辑', duplicateGroup: '复制服务', deleteGroup: '删除服务', renameGroup: '跨文件改名',
     independent: '创建独立卷（不复制数据）', reuse: '复用原卷', omit: '移除可写卷挂载', kept: '保留网络和卷',
@@ -71,6 +76,11 @@ export const messages = {
     pending: '正在保存…', unsure: '尚未确认偏好已保存，请重新连接后核对。'
   },
   en: {
+    protection: 'Environments & protection', protect: 'Protect', testPreset: 'Test', checkPolicy: 'Check preset', unprotect: 'Disable protection?',
+    renameEnv: 'Rename', done: 'Done', pendingReview: 'Pending changes', noPending: 'No pending changes.',
+    unknownImpact: 'Unknown impact. Review the original and edited source.', acceptChanges: 'Accept changes', discardChanges: 'Discard pending changes',
+    linkedChanges: 'Changes cannot be separated safely. Use code or history. Your draft is intact.',
+    discardConfirm: 'Discard the listed changes? Shared files affect other environments.', recommendProtection: 'Protection recommended for production.',
     safeOnly: 'Select eligible only',
     refactor: 'Refactor services', batch: 'Bulk edit', duplicateGroup: 'Duplicate services', deleteGroup: 'Delete services', renameGroup: 'Rename across files',
     independent: 'New volumes (no data copied)', reuse: 'Reuse volumes', omit: 'Omit writable mounts', kept: 'Keep networks and volumes',

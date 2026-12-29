@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, Plus, History, Undo2, Redo2, CodeXml, Columns2, FileCode2, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
+import { useMemo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Shield, AlertTriangle, Plus, History, Undo2, Redo2, CodeXml, Columns2, FileCode2, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
 import type { Copy } from '../../app/strings'
 import { SourceEditor, type Cursor } from '../source/SourceEditor'
 import type { XYPosition } from '@xyflow/react'
@@ -10,6 +10,7 @@ import { atSource, type Analysis, type Diagram, type Item, type Range, type Conn
 import { Relations } from './Relations'
 import { Properties } from './Properties'
 import { start, snapshot, applyProperty, changeLayout, typeCode, type Layout } from './history'
+import { defaults, Protection, useProtection } from './Protection'
 import { Refactor } from './Refactor'
 import { replaceFiles } from './history'
 import './editor.css'
@@ -58,7 +59,12 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const [showInactive, setShowInactive] = useState(false)
   const [scopeOpen, setScopeOpen] = useState(false)
   const { project: draft, positions } = snapshot(history)
-  const { files, environments } = draft
+  const { files } = draft
+  const [showProtection, setShowProtection] = useState(false)
+  const protection = useProtection(project, draft)
+  const environments = useMemo(() => draft.environments.map(e =>
+    ({ ...e, name: protection.policies[e.id].name })), [draft.environments, protection.policies])
+  const named = useMemo(() => ({ ...draft, environments }), [draft, environments])
   const [envId, setEnvId] = useState(environments[0].id)
   const env = environments.find(e => e.id === envId)!
   const [active, setActive] = useState(env.fileIds[0])
@@ -95,7 +101,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     }}>
     <Plus size={17}/><span>{t.addService}<small>{target}</small></span>
   </button>
-  const changed = !!modified.length || !!Object.keys(positions).length
+  const changed = JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) || !!modified.length || !!Object.keys(positions).length
   useEffect(() => {
     dirty(changed)
     if (!changed) return
@@ -251,6 +257,10 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       </div>}
       <div className="history-tools">
         {!sidebar && add}
+        <button title={t.protection} aria-label={t.protection} onClick={() => setShowProtection(true)}
+          className={protection.pending?.length ? 'warning' : ''}>
+          <Shield size={17}/>{!!protection.pending?.length && <span style={{ lineHeight: '17px' }}>{protection.pending.length}</span>}
+        </button>
         <button aria-label={t.undo} title={t.undo + ' (Ctrl+Z)'} disabled={!history.index}
           onClick={() => travel(history.index - 1)}><Undo2 size={17}/></button>
         <button aria-label={t.redo} title={t.redo + ' (Ctrl+Y)'} disabled={history.index === history.steps.length}
@@ -306,7 +316,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
               setNotice(false)
             }}/>
         </div>
-        {relations && <Relations diagram={relations} hiddenServices={showInactive ? undefined : inactive} t={t} project={draft} env={env} selected={selected}
+        {relations && <Relations diagram={relations} hiddenServices={showInactive ? undefined : inactive} t={t} project={named} env={env} selected={selected}
           view={view} switchView={setView} initial={relation} edit={setRelation}
           locate={ref => source(ref.fileId, ref)} apply={candidate => {
             const offset = active === cursor?.fileId ? cursor.offset : 0
@@ -314,7 +324,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
             setHistory(h => applyProperty(h, env.id, before, candidate, undefined, true))
             source(candidate.file.id, candidate.range)
           }}/>}
-        {properties && <Properties names={result?.services ?? []} key={properties.id} item={properties} project={draft} env={env} t={t}
+        {properties && <Properties names={result?.services ?? []} key={properties.id} item={properties} project={named} env={env} t={t}
           locate={ref => source(ref.fileId, ref)} apply={(before, candidate, rename) => {
             setHistory(h => applyProperty(h, env.id, before, candidate, rename ? { previous: properties.name, name: rename } : undefined))
             source(candidate.file.id, candidate.range)
@@ -330,13 +340,15 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         </div>}
       </div>
     </div>
-    {group && result?.diagram && <Refactor project={draft} env={env} initial={group} t={t} diagram={result.diagram}
+    {showProtection && <Protection state={protection} t={t} close={() => setShowProtection(false)}
+      discard={next => setHistory(h => replaceFiles(h, env.id, next, t.discardChanges, undefined, 'discardChanges'))}/>}
+    {group && result?.diagram && <Refactor project={named} env={env} initial={group} t={t} diagram={result.diagram}
       close={() => setGroup(undefined)} apply={(plan, renamed) => {
         setHistory(h => replaceFiles(h, env.id, plan.files, t.refactor, renamed))
         setGroup(undefined)
         source(plan.files.find(f => plan.changed.includes(f.path))!.id)
       }}/>}
-    {adding && <AddService t={t} env={env} project={draft} names={result?.services ?? []}
+    {adding && <AddService t={t} env={env} project={named} names={result?.services ?? []}
       cancel={() => setAdding(undefined)} create={(name, candidate) => {
         const before = { fileId: active, start: cursor?.fileId === active ? cursor.offset : 0, end: cursor?.fileId === active ? cursor.offset : 0 }
         setHistory(h => applyProperty(h, env.id, before, candidate, { name, position: adding.position }))

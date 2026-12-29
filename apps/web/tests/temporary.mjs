@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { unzipSync } from 'fflate'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -173,6 +174,7 @@ export async function temporary(page) {
     await sessionVariables(page, checkSource)
     page.once('dialog', d => d.accept())
     await problemFix(page, checkSource)
+    await safeDownloads(page, checkSource)
     assert.deepEqual(unexpected, [])
     assert.deepEqual(exceptions, [], 'uncaught exceptions in the workbench')
   } catch (error) {
@@ -1073,4 +1075,91 @@ export async function problemFix(page, checkSource) {
   await dialog.getByRole('button', { name: /api.*compose.dev.yaml:4:/ }).click()
   await show(page, '4:9')
   await checkSource(readFileSync(fixture('compose.dev.yaml'), 'utf8'))
+}
+
+export async function safeDownloads(page, checkSource) {
+  const paths = ['compose.yaml', 'compose.dev.yaml', 'compose.prod.yaml']
+  const dialog = page.getByRole('dialog')
+  const save = async (action = '下载') => {
+    const pending = page.waitForEvent('download')
+    await click(dialog, action)
+    const download = await pending
+    return { name: download.suggestedFilename(), content: readFileSync(await download.path()) }
+  }
+  await pick(page, paths.map(fixture))
+  await click(dialog, '确认导入')
+  await click(page, '导出')
+  await click(dialog, '生效配置')
+  const conflicted = await save('仍然下载')
+  assert.match(conflicted.content.toString(), /8080/)
+  const production = async () => {
+    await click(page, '导出')
+    await click(dialog, '生效配置')
+    await dialog.getByLabel('环境', { exact: true }).selectOption('prod')
+    await dialog.locator('pre').filter({ hasText: 'unless-stopped' }).waitFor()
+    return (await save()).content
+  }
+  const before = await production()
+  await click(page, '问题')
+  await click(dialog, '预览修复')
+  await click(dialog, '确认修复')
+  await checkSource(readFileSync(fixture('compose.dev.fixed.yaml'), 'utf8'))
+  await click(page, '撤销')
+  await button(page, '端口冲突 · 8080/tcp').waitFor()
+  await click(page, '重做')
+  await button(page, '服务 api').getByText('8081:80').waitFor()
+  assert.deepEqual(await production(), before)
+  await click(page, '导出')
+  await dialog.locator('h3').filter({ hasText: 'compose.prod.yaml' }).waitFor()
+  await capture(page, '32-sources')
+  const source = await save()
+  assert.equal(source.name, 'compose-sources.zip')
+  const entries = unzipSync(source.content)
+  assert.deepEqual(Object.keys(entries), paths)
+  for (const name of paths) assert.deepEqual(Buffer.from(entries[name]),
+    readFileSync(fixture(name === 'compose.dev.yaml' ? 'compose.dev.fixed.yaml' : name)))
+  await pick(page, paths.map(name => yaml(name, entries[name])))
+  page.once('dialog', d => d.accept())
+  await click(dialog, '确认导入')
+  await button(page, '服务 api').getByText('8081:80').waitFor()
+  await pick(page, yaml('broken.yaml', 'services: ['))
+  await checkSource('services: [')
+  await click(page, '导出')
+  await click(dialog, '生效配置')
+  await show(dialog, '无法生成生效配置。请检查源文和所需变量。')
+  await click(dialog, '源文件')
+  const broken = await save('仍然下载')
+  assert.equal(broken.name, 'broken.yaml')
+  assert.equal(broken.content.toString(), 'services: [')
+  const raw = 'services: {app: {image: "image:${TAG:?required}", environment: {PASSWORD: sample-hidden-38}}}'
+  await pick(page, yaml('secret-test.yaml', raw))
+  await checkSource(raw)
+  await click(page, '导出')
+  await click(dialog, '生效配置')
+  await show(dialog, '无法生成生效配置。请检查源文和所需变量。')
+  await click(dialog, '源文件')
+  await dialog.locator('pre').waitFor()
+  assert.ok(!(await dialog.innerText()).includes('sample-hidden-38'))
+  await click(dialog, '取消')
+  await checkSource(raw)
+  await click(page, '环境与保护')
+  await group(dialog, '默认').getByRole('checkbox').check()
+  await click(dialog, '完成')
+  await click(page, '会话变量')
+  await dialog.getByLabel('默认 TAG').fill('session-demo-38')
+  await click(dialog, '完成')
+  await click(page, '导出')
+  await show(dialog, '请先核对受保护环境的差异。')
+  await click(dialog, '环境与保护')
+  await click(dialog, '应用变更')
+  await show(dialog, '没有待确认差异。')
+  await click(dialog, '完成')
+  for (const mode of ['源文件', '生效配置']) {
+    await click(page, '导出')
+    await click(dialog, mode)
+    const { content } = await save()
+    assert.doesNotMatch(content.toString(), /session-demo-38|sample-hidden-38/)
+    assert.match(content.toString(), /redacted/)
+  }
+  await checkSource(raw)
 }

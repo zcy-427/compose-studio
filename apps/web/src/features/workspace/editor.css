@@ -233,3 +233,14 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
 @media (max-width: 760px) {
   .editor-status > :nth-child(2) { max-width: 70% }
 }
+
+.editor-import { display: flex; gap: 4px }
+.editor-import > button:last-of-type { color: var(--accent) }
+@media (max-width: 1000px) {
+  .editor-import { gap: 0 }
+  .editor-import button { padding: 6px }
+}
+@media (max-width: 760px) {
+  .editor-import { grid-column: 1 / -1; grid-row: 1; justify-self: end }
+  .project-name { grid-column: 1 / -1; max-width: calc(100% - 194px) }
+}

@@ -18,13 +18,12 @@
 
 ## Driving it with Playwright
 
-Preconditions: 取证脚本从空卷无挂载启动；目录表使用实例脚本的五条受控挂载声明。
+空卷用 [run 或 editor](../SKILL.md#launch)，看 `01-workspace`、`02-guide` 与刷新请求记录。指南仅检查文本，不执行其中命令。
 
-- **空状态。** 按 [Launch](../SKILL.md#launch) 对目标工作树运行 `run` 或 `editor`。检查 `01-workspace` 中的“工作空间”“尚未授权工作目录”，且 Doctor 确认 roots 为空。
-- **指南。** `page.getByText('如何添加目录', {exact:true}).click()` 后，`02-guide` 应显示目录声明、只读挂载示例和重建命令。仅检查文本，不执行命令。
-- **刷新。** 点击角色为 button 的“刷新”，查看 `proof.jsonl` 中 `GET /api/v1/roots?cursor=0` 对应的 200 和零条记录；页面仍是空状态。
-- **挂载。** 运行 `npm run verify`。新浏览器重开时检查“开发”和 Offline 可见，接口按序为开发 RW 可用、生产 RO 可用、Limited RO 可用、Offline RO 不可用、Mirror RW 可用。以 `New browser, persistence and mount permissions OK` 为证。若改动涉及表格文案，还需在关闭该页前按行检查 Limited 显示 Read only，Offline 权限为破折号、状态为 Offline。
-- **挂载项目。** 完整回归中的 [mounted.mjs](../../../../apps/web/tests/mounted.mjs) 在隔离卷核对搜索、取消、显式选择、只读别名、越界和扫描后替换链接。查看 `40-discovery`、`40-combination`、`40-inspect`。切换密码模式时撤下生产挂载，确认原入口仍可见但不能打开。
+挂载需要完整回归。按问题选择证据：
+
+- 目录表与权限：[instance.mjs](../../../../apps/web/tests/instance.mjs) 的 `mount fixtures`。
+- 搜索、组合、只读别名与路径边界：[mounted.mjs](../../../../apps/web/tests/mounted.mjs) 的 `40-discovery`、`40-combination`、`40-inspect`。撤下挂载后的入口另看密码阶段。
 
 - **编辑权。** [leases.mjs](../../../../apps/web/tests/leases.mjs) 在开发和 Mirror 打开同一 worker。核对并发竞争、只读拒绝、持有者收到提示、取消后仍可编辑、交接重读外部改动和失锁保护。查看 `41-handoff`、`41-waiting`、`41-disconnected`。写入互斥用隔离数据库的临时事务模拟；不代替项目保存验收。
 

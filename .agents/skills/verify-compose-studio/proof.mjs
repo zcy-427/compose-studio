@@ -10,17 +10,12 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { captures } from './scenarios.mjs'
 
 const command = process.argv[2] ?? 'run'
-const captures = {
-  relations: ['21-dependency', '22-networks', '23-mounts', '24-cycle'],
-  layout: ['25-profiles', '26-selection'],
-  export: ['32-sources'],
-  bundle: ['33-bundle', '34-reopened']
-}
 const focused = Object.hasOwn(captures, command)
 assert.ok(focused || ['run', 'editor', 'doctor'].includes(command),
-  'Use run|editor|relations|layout|export|bundle [root] or doctor <project> [root]')
+  'Use run|editor|' + Object.keys(captures).join('|') + ' [root] or doctor <project> [root]')
 const target = process.argv[command === 'doctor' ? 4 : 3]
 const root = target ? resolve(target) : fileURLToPath(new URL('../../../', import.meta.url))
 const editor = join(root, 'apps/web/tests/temporary.mjs')

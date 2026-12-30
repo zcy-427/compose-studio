@@ -15,13 +15,7 @@
 
 ## Driving it with Playwright
 
-运行 [editor](../SKILL.md#launch)。仅复现连线或布局时分别运行 `npm run proof -- relations` 或 `npm run proof -- layout`。后者不包含 `serviceGroup`。以下函数均在目标工作树 `apps/web/tests/temporary.mjs`，由脚本按顺序提供不同的项目。
-
-- `linkedEditor`：点“服务 api”定位 8:3；切换代码、画布、分屏，缩放和选中项保留。合并结果不可编辑，点来源才能改。查 06–08、10–11；语法错误时旧图明确过期，修好后恢复。
-- `propertyEditor`、`serviceEditor`：从属性预览修改，检查开发覆盖与生产原文；首次创建覆盖后一次撤销应移除新增文件及关联。核对 12–20，包括添加、拖放、健康检查和“不安全时仅代码”。
-- `relations`：从“添加关系 web”拖到“依赖服务 api”，等待有效连接，再点新连线。“启动条件”初值为 service_started；改为 service_healthy，并核对代码。查 21–24 的依赖、网络、挂载和既有环。
-- `layoutAndProfiles`、`serviceGroup`：启用 tools，检查依赖和冲突随范围变化。锁定 web，框选三个节点横向重排，锁定节点和选区外的卷坐标不变。复制 web 与 db，核对新卷建议和端口变化。批量选十项，点“仅选择可应用项 · 7”，对照全文后撤销。查 25–27。
-- `narrowExample`：英文深色 390×844 下键盘打开 Service api、修改镜像并返回；从 Problems 定位到 4:9。查 05、09、31，确认没有横向溢出。
+按 [Launch](../SKILL.md#launch) 选场景。查 [temporary.mjs](../../../../apps/web/tests/temporary.mjs)：图文定位 linkedEditor（06–11）、属性与服务 propertyEditor / serviceEditor（12–20）、关系 relations（21–24）、范围和布局 layoutAndProfiles（25–26）。复制和批量编辑 serviceGroup（27）不在 layout 内。窄屏核对 05、09、31 和横向溢出。
 
 ## Gotchas
 

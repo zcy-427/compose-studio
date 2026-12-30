@@ -16,12 +16,7 @@
 
 ## Driving it with Playwright
 
-Preconditions: 运行 `npm run verify`。由脚本在独立卷上设置虚构密码、一分钟超时、测试网关和动态端口。沿用前面保存的英文偏好。
-
-- **本机。** 确认空工作空间可进入，伪造转发来源的 roots 请求被拒。见 `Local workspace, CSRF, settings revision and preferences OK`。
-- **解锁。** 锁定时 settings 和 roots 均不可读。`locked.locator('input').fill(value)` 后 `click(locked, '解锁工作空间')`。先看到“密码错误或会话已失效，请重试。”，再用脚本准备的正确值进入 Workspace。另一新上下文仍被拒绝。
-- **退出与过期。** `click(locked, 'Sign out')` 后回到“实例密码”，旧会话不能读 settings。再次解锁，进入开发目录的 worker 并开始编辑。闲置 62 秒后 roots 返回 401 或 403，“End editing”消失，后台续期不延长登录。见 `Password, logout and idle expiry OK`。
-- **代理。** `trusted.goto(gateway)` 后出现 Workspace；无上游认证的请求得到 401，直连实例的 roots 请求被拒。见 `Reverse proxy and direct access denial OK`。核对所有阶段与最终退出码。
+运行完整回归。沿 [instance.mjs](../../../../apps/web/tests/instance.mjs) 的本机、密码和代理阶段查授权结果。区分登录页可见、当前会话获准和其他会话仍被拒绝。退出和闲置超时分别验收；核对超时后编辑权是否一并失效。
 
 ## Gotchas
 

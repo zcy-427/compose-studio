@@ -265,8 +265,15 @@ try {
     ['开发','RW',true],['生产','RO',true],['Limited','RO',true],['Offline','RO',false],['Mirror','RW',true]
   ])
   for (const root of roots) assert.deepEqual(Object.keys(root).sort(),['available','id','mode','name'])
-  await show(other,'开发')
-  await show(other,'Offline')
+  const rows = other.getByRole('table').getByRole('row')
+  await rows.getByText('Offline', {exact:true}).first().waitFor()
+  for (const [name, mode, status] of [
+    ['开发','Read and write','Available'], ['Limited','Read only','Available'], ['Offline','—','Offline']
+  ]) {
+    const row = rows.filter({has:other.getByRole('cell',{name, exact:true})})
+    assert.deepEqual(await row.getByRole('cell').allTextContents(), [name,mode,status],
+      '目录表应显示实际挂载权限，离线目录不显示访问权限：' + name)
+  }
   const mark = label => { stage = label }
   const offlineEntry = await mounted(other, roots, fixture, api, mark,
     async () => {

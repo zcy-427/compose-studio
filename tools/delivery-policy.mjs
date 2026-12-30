@@ -18,8 +18,14 @@ export function validateBody(body, issue) {
   requireThat(refs.length === 1 && Number(refs[0][1]) === issue &&
     !/\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s*:?\s*(?:[\w./:-]+)?(?:#\d+|\/issues\/\d+)/i.test(body),
     '请只用 Refs #号 关联当前 Issue，不要自动关单')
-  requireThat(/^## 改动\s*\n\S/m.test(body) && /^## 验证\s*\n\S/m.test(body) && !body.includes('<!--'),
-    '请按 PR 模板填写改动、验证并去掉占位注释')
+  requireThat(!body.includes('<!--'), '请移除 PR 模板的占位注释')
+  const lines = body.split(/\r?\n/)
+  for (const title of ['改动', '验证']) {
+    const start = lines.findIndex(line => line.trimEnd() === '## ' + title)
+    const content = lines.slice(start + 1).find(line => line.trim())
+    requireThat(start >= 0 && content && !/^ {0,3}#{1,2}(?:\s|$)/.test(content),
+      '请在 PR 的「' + title + '」标题下填写本次交付内容')
+  }
 }
 
 export function matchPR(pr, candidate) {

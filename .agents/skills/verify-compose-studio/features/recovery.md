@@ -14,11 +14,7 @@
 
 ## Driving it with Playwright
 
-Preconditions: 运行 `npm run verify`。必须使用实例脚本创建的独立项目，已保存 en、dark、collapsed。故障注入和恢复由脚本自动执行。
-
-- **数据库。** 仅在脚本内部的 `compose('stop','db')` 之后执行 `click(page,'Refresh')`，看到 Database unavailable。脚本等数据库重启，再 `click(page,'Reconnect')`，看到 Workspace。
-- **实例。** 脚本停止自己的 studio，`click(page,'Expand preferences')` 后同时看到 Instance unreachable 和 Save unconfirmed. Reconnect to check your preferences.。实例重启且 session 可读后点击 Reconnect。
-- **读回。** 工作空间重新出现；再次 GET settings，修订和偏好必须与故障前完全相同。点 Resume Multi-environment example，确认 Service api 显示 nginx:alpine-mobile；确认跨环境撤销后恢复 nginx:alpine。保存 `Service and database recovery OK` 和最终退出码。若本次需要错误画面证据，在两次 Reconnect 前分别截图并保存对应 ARIA 文本。
+运行完整回归，沿 [instance.mjs](../../../../apps/web/tests/instance.mjs) 的 `database recovery`、`service recovery` 和 `editor history after reconnect` 定位失败。故障注入只在脚本创建的隔离项目中进行。需要错误画面证据时，在两次 Reconnect 前分别截图并保存脱敏的 ARIA 文本。仅重新出现工作空间不能证明偏好和编辑历史都已恢复。
 
 ## Gotchas
 

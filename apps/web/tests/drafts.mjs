@@ -136,9 +136,16 @@ export async function exerciseDrafts({local, fixture, mark, checkLogs}) {
     const data = route.request().postDataJSON()
     return route.continue({postData:JSON.stringify({...data,expectedRevision:0})})
   }, {times:1})
-  const rejection = b.waitForResponse(r => r.url().endsWith('/draft') && r.status() === 409)
-  await edit(b,yaml(8084))
-  await rejection
+  // Observe the actual reply, including unexpected statuses. A failed edit
+  // must not leave an unhandled waiter that skips deployment cleanup.
+  async function expectRejection(port, expected) {
+    const [response] = await Promise.all([
+      b.waitForResponse(r => r.url().endsWith('/draft') && r.request().method() === 'PUT'),
+      edit(b,yaml(port))
+    ])
+    assert.equal(response.status(),expected,'Check the rejection status for this draft update')
+  }
+  await expectRejection(8084,409)
   await status(b,'Draft save failed: newer draft available. Your input is still in this tab.')
   assert.equal(await b.getByText(saved).count(),0)
   await line(b,'8084:80').waitFor()
@@ -152,9 +159,7 @@ export async function exerciseDrafts({local, fixture, mark, checkLogs}) {
     data.snapshot.files[0].lines.push('    DB_PASSWORD: fictional-rejected-2')
     return route.continue({postData:JSON.stringify(data)})
   }, {times:1})
-  const invalid = b.waitForResponse(r => r.url().endsWith('/draft') && r.status() === 400)
-  await edit(b,yaml(8086))
-  await invalid
+  await expectRejection(8086,400)
   await status(b,failed)
   checkLogs('fictional-rejected-2')
   assert.equal(disk(),original)
@@ -162,9 +167,7 @@ export async function exerciseDrafts({local, fixture, mark, checkLogs}) {
   mark('draft baseline changed')
   fixture("printf 'services:\n  api:\n    ports:\n      - \"127.0.0.1:9090:80\"\n' > /workspace/dev/drafts/compose.dev.yaml")
   const external = disk()
-  const conflict = b.waitForResponse(r => r.url().endsWith('/draft') && r.status() === 409)
-  await edit(b,yaml(8085))
-  await conflict
+  await expectRejection(8085,409)
   await status(b,'Draft save failed: files changed on disk. Your input is still in this tab.')
   await line(b,'8085:80').waitFor()
   b.once('dialog', d => d.accept())

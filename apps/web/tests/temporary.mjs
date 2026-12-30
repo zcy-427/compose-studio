@@ -36,6 +36,8 @@ function sourceCheck(page) {
 
 const scenarios = { relations, layout: layoutAndProfiles, export: safeDownloads, bundle: projectBundle }
 
+export const focusedNames = Object.keys(scenarios)
+
 export function focused(page, name) {
   assert.ok(Object.hasOwn(scenarios, name), 'unknown editor scenario')
   page.setDefaultTimeout(8000)

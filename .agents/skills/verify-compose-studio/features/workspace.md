@@ -30,6 +30,8 @@ Preconditions: 取证脚本从空卷无挂载启动；目录表使用实例脚�
 
 - **安全草稿。** [drafts.mjs](../../../../apps/web/tests/drafts.mjs) 在开发与 Mirror 打开 drafts。核对 8081 已存而原件仍为 8080，重开未闭合引号时旧图禁用，接管不带回虚构值。查看 `2-saved`、`2-reopened`、`2-stale`、`2-handoff`、`2-failed`、`2-external`，对照断连、旧修订及外部修改后的输入与挂载原文。
 
+- **项目保存。** [saves.mjs](../../../../apps/web/tests/saves.mjs) 在隔离卷的 shop 项目从开发页按 Ctrl + S，检查 `3-saved` 和三份文件原文。核对部分请求、错误、外部修改和提交后的新输入。
+
 ## Gotchas
 
 - 空清单不包含五条记录，不能用空状态证明权限降级。Limited 声明可写，实际只读挂载才是本项的前提。

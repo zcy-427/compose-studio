@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { exerciseDrafts } from './drafts.mjs'
+import { exerciseSaves } from './saves.mjs'
 import { exerciseLeases } from './leases.mjs'
 import { seed, mounted } from './mounted.mjs'
 import { narrowExample, temporary } from './temporary.mjs'
@@ -271,6 +272,7 @@ try {
     async () => {
       await exerciseLeases({ local, api, compose, roots, fixture, mark })
       await exerciseDrafts({ local, fixture, mark, checkLogs })
+      await exerciseSaves({ local, fixture, mark })
     })
   checkLogs('fictional-outside-data','fictional-env-data')
   console.log('Mounted search, selection, read-only aliases and boundary checks OK')

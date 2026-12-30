@@ -4,7 +4,7 @@
 
 ## 1. 接口约定
 
-已实现会话、实例偏好、工作目录列表、挂载项目发现与只读打开、编辑权协调与源码草稿。其余接口为设计基线。浏览器访问自己的 Studio 实例，前缀 `/api/v1`，JSON 使用 lowerCamelCase，时间使用 UTC。下文 `P` 代表 `/projects/{projectId}`。资源 ID 为 UUID；文件和环境用项目内键。方法列中的 `P/…` 均在项目前缀下展开。
+已实现会话、实例偏好、工作目录列表、挂载项目发现与只读打开、编辑权协调、源码草稿与已有文件的安全批量写回。其余接口为设计基线。浏览器访问自己的 Studio 实例，前缀 `/api/v1`，JSON 使用 lowerCamelCase，时间使用 UTC。下文 `P` 代表 `/projects/{projectId}`。资源 ID 为 UUID；文件和环境用项目内键。方法列中的 `P/…` 均在项目前缀下展开。
 
 - 同源会话使用 CSRF 防护，写请求提交当前令牌。统一密码只在建立访问会话时传入；本机或反向代理模式由部署配置决定。项目列表、文件、历史和备份均检查实例访问。禁止在请求日志记录正文、路径中的敏感值、密码和令牌。
 - 读取、更新返回 200，创建 201，无正文成功 204，异步受理 202 并返回任务 ID。列表为 `{items,nextCursor}`；以 cursor 续页，limit 默认 20、上限 100，按指定排序键及 ID 稳定分页。
@@ -96,7 +96,15 @@ snapshot.baseFiles 按打开顺序列出 path 和 diskRevision（原件字节的
 
 按 LF 分行，保留 CR 和末尾空行。整数从 0 起引用同文件基线行；字符串限可确认安全的结构、端口、镜像等行；null 表示排除，恢复时插入 `# <omitted>`。新覆盖层用 overlayFor 指明环境，不允许引用原件行。files 为空即清除草稿。格式、路径、正文或引用不合法返回 400 INVALID_DRAFT；旧修订返回 409 REVISION_CONFLICT，基线不同返回 409 BASE_CHANGED。失败均保留旧草稿。下表描述后续保存所需扩展。
 
-### 后续文件、草稿和写盘设计
+### 已实现：整批写回已有文件
+
+手动保存先 PUT 最新草稿。snapshot 增加 scopes，例如 `[{"paths":["compose.yaml","compose.dev.yaml"],"guarded":false}]`。每项列出环境的合并顺序与保护开关，合计覆盖全部基线文件，不传变量值。缺少 scopes 的旧稿可恢复，但不能直接写盘。
+
+`POST P/saves` 使用相同的 claim、租约和 CSRF 头。除下例的请求字段外，正文必传 claim；文件键为打开时的 f 加候选序号。baseFiles 必须与草稿修改清单逐项匹配。三类确认数组目前仅支持空数组。实例从原件和冻结草稿还原内容，独立复查 YAML 和受影响的组合。成功返回各目标的 fileId、path、state 和 diskRevision。
+
+目标不全返回 409 MODIFICATION_SET_MISMATCH，基线变化返回 409 BASE_CHANGED，语法错误返回 422 YAML_SYNTAX_ERROR 和首处 fileId、line、column。保护、风险、检查不完整或无法安全恢复时均不写入。未完成批次或重复请求返回 409 SAVE_ALREADY_EXISTS；结果不明时保留恢复依据，先核对磁盘，不自动重试。
+
+### 完整文件、草稿和写盘设计
 
 | 方法与路径 | 请求 | 返回与约束 |
 |---|---|---|
@@ -121,13 +129,13 @@ snapshot.baseFiles 按打开顺序列出 path 和 diskRevision（原件字节的
 
 ### 示例：手动保存开发端口
 
-1. 在可写入口取得租约，读取项目 revision 7。开发覆盖文件的键为 dev-file，磁盘版本 d3。把 8080 改为 8081，其他文件无变化，生产无影响。`PUT P/draft` 成功返回 revision 8，此时磁盘仍为 d3。
+1. 在可写入口取得租约，读取项目 revision 7。开发覆盖文件的键为 f0，磁盘版本 d3。把 8080 改为 8081，其他文件无变化，生产无影响。`PUT P/draft` 成功返回 revision 8，此时磁盘仍为 d3。
 2. `Ctrl + S` 触发 `POST P/saves`，请求携带编辑租约和 CSRF 令牌。此例只有一份文件变动：
 
        {
          "expectedRevision": 8,
          "requestId": "11111111-1111-4111-8111-111111111111",
-         "baseFiles": [{"fileId":"dev-file","path":"compose.dev.yaml","diskRevision":"d3"}],
+         "baseFiles": [{"fileId":"f0","path":"compose.dev.yaml","diskRevision":"d3"}],
          "confirmations": [],
          "risks": [],
          "confirmedRiskIds": []
@@ -138,14 +146,14 @@ snapshot.baseFiles 按打开顺序列出 path 和 diskRevision（原件字节的
        {
          "requestId":"11111111-1111-4111-8111-111111111111",
          "state":"SAVED","revision":9,
-         "results":[{"fileId":"dev-file","state":"WRITTEN","diskRevision":"d4"}]
+         "results":[{"fileId":"f0","path":"compose.dev.yaml","state":"WRITTEN","diskRevision":"d4"}]
        }
 
 4. 若外部编辑器先改了文件，则在写前返回 409。例如：
 
        {
          "code":"DISK_CONFLICT","currentRevision":8,
-         "conflicts":[{"fileId":"dev-file","expected":"d3","actual":"d5"}],
+         "conflicts":[{"fileId":"f0","expected":"d3","actual":"d5"}],
          "message":"开发覆盖文件已在外部修改，草稿仍保留。"
        }
 

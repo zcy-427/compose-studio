@@ -14,7 +14,7 @@ function check({ files, originals, scopes }) {
     }
     if (source.status !== 'parsed') return { code: 'CHECK_INCOMPLETE' }
   }
-  for (const file of [...targets, ...originals]) {
+  for (const file of [...targets, ...originals.filter(f => f.text !== null)]) {
     if (safeSource(file)?.redacted !== false) return { code: 'UNSAFE_SOURCE' }
   }
   for (const { paths, guarded } of scopes) {

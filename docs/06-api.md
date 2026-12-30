@@ -81,12 +81,14 @@
 <a id="source-draft"></a>
 ### 挂载项目源码草稿
 
-两项请求均携带 `X-Edit-Lease`。同一物理项目共用草稿，获准后先重读原件再恢复。只读查看始终显示原件。
+下列请求均携带 `X-Edit-Lease`。同一物理项目共用草稿，获准后先重读原件再恢复。只读查看始终显示原件。
 
 | 方法与路径 | 请求 | 返回与约束 |
 |---|---|---|
 | GET P/draft | 查询参数 rootId、relativePath、tabId、generation | revision 与 snapshot；无草稿时 snapshot 为 null。 |
-| PUT P/draft | claim（同续期请求体）、expectedRevision、snapshot | 返回 revision 和 omissions（含排除行的路径列表）。在租约事务中复查修订及磁盘基线；不写盘。 |
+| POST P/draft/open | claim、baseFiles | 返回同 GET。工作台开始编辑时核对所选文件，在本次租约下固定基线。 |
+| POST P/draft/comparisons | claim、expectedRevision、baseFiles | 只读。返回 comparisonId、files（path、text、diskRevision），已删除项后两字段为 null。 |
+| PUT P/draft | claim（同续期请求体）、expectedRevision、snapshot、可选 resolution | 返回 revision 和 omissions（含排除行的路径列表）。在租约事务中复查修订及磁盘基线；不写盘。 |
 
 snapshot.baseFiles 按打开顺序列出 path 和 diskRevision（原件字节的版本）；files 仅列变更文件。以开发文件第四行的端口字符串尚未闭合为例：
 
@@ -103,6 +105,12 @@ snapshot.baseFiles 按打开顺序列出 path 和 diskRevision（原件字节的
 `POST P/saves` 使用相同的 claim、租约和 CSRF 头。除下例的请求字段外，正文必传 claim；文件键为打开时的 f 加候选序号。baseFiles 必须与草稿修改清单逐项匹配。三类确认数组目前仅支持空数组。实例从原件和冻结草稿还原内容，独立复查 YAML 和受影响的组合。成功返回各目标的 fileId、path、state 和 diskRevision。
 
 目标不全返回 409 MODIFICATION_SET_MISMATCH，基线变化返回 409 BASE_CHANGED，语法错误返回 422 YAML_SYNTAX_ERROR 和首处 fileId、line、column。保护、风险、检查不完整或无法安全恢复时均不写入。未完成批次或重复请求返回 409 SAVE_ALREADY_EXISTS；结果不明时保留恢复依据，先核对磁盘，不自动重试。
+
+### 明确解决磁盘冲突
+
+草稿阶段的 BASE_CHANGED、写前的 DISK_CONFLICT 和外部删除 FILE_DELETED 均返回 409，已定位的文件附 path。新覆盖层目标已存在返回 TARGET_EXISTS，不读取同名文件内容。越界、只读、入口不可用、旧修订、失锁和内容不完整不能用确认数组放行。
+
+比较后按新基线编码整个草稿。在 PUT 正文中同时传入例如 `"resolution":{"comparisonId":"33333333-3333-4333-8333-333333333333","decisions":[{"path":"compose.dev.yaml","choice":"merge"}]}`。变动路径逐一选择 disk、local 或 merge；删除路径只能选 delete（从组合中移除，不删文件）或 restore（以 null 版本声明预期不存在）。比较绑定会话、入口、租约、项目修订和观察到的全部版本。选择不全、仅改版本、过期比较或二次外改均不推进基线。重新检查通过后用新 requestId 提交剩余修改；恢复已删除文件使用排他创建。
 
 ### 完整文件、草稿和写盘设计
 

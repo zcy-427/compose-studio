@@ -25,7 +25,27 @@ class LeaseController {
     @PostMapping("/saves")
     ProjectSaves.Receipt write(@PathVariable UUID id, @RequestBody ProjectSaves.Request request,
             HttpSession session, @RequestHeader("X-Edit-Lease") String token) {
-        return leases.whileHeld(id, request.claim(), session, token, () -> saves.write(id, request));
+        return leases.whileHeld(id, request.claim(), session, token, () -> {
+            var result = saves.write(id, request);
+            SaveConflicts.current(id, request.claim(), session).written(result.results());
+            return result;
+        });
+    }
+
+    record OpenDraft(Claim claim, java.util.List<ProjectDrafts.Base> baseFiles) {}
+
+    @PostMapping("/draft/open")
+    ProjectDrafts.Draft open(@PathVariable UUID id, @RequestBody OpenDraft request, HttpSession session,
+            @RequestHeader("X-Edit-Lease") String token) {
+        return leases.whileHeld(id, request.claim(), session, token, () ->
+                drafts.open(id, request.claim(), request.baseFiles(), SaveConflicts.current(id, request.claim(), session)));
+    }
+
+    @PostMapping("/draft/comparisons")
+    SaveConflicts.Comparison compare(@PathVariable UUID id, @RequestBody SaveConflicts.Inspect request,
+            HttpSession session, @RequestHeader("X-Edit-Lease") String token) {
+        return leases.whileHeld(id, request.claim(), session, token, () ->
+                drafts.compare(id, request, SaveConflicts.current(id, request.claim(), session)));
     }
 
     @GetMapping("/draft")
@@ -39,7 +59,13 @@ class LeaseController {
     @PutMapping("/draft")
     ProjectDrafts.Receipt save(@PathVariable UUID id, @RequestBody ProjectDrafts.Update update,
             HttpSession session, @RequestHeader("X-Edit-Lease") String token) {
-        return leases.whileHeld(id, update.claim(), session, token, () -> drafts.save(id, update));
+        return leases.whileHeld(id, update.claim(), session, token, () ->
+                drafts.save(id, update, SaveConflicts.current(id, update.claim(), session)));
+    }
+
+    @ExceptionHandler(SaveConflicts.Blocked.class)
+    ResponseEntity<?> blocked(SaveConflicts.Blocked error) {
+        return ResponseEntity.status(error.status).body(java.util.Map.of("code", error.getMessage(), "path", error.path));
     }
 
     @ExceptionHandler(SaveChecks.Syntax.class)

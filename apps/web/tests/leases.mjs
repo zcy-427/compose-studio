@@ -48,6 +48,10 @@ export async function exerciseLeases({local, api, compose, roots, fixture, mark}
     const claim = {entry:entry(i ? mirror : dev),tabId:randomUUID(),generation:0}
     return {
       claim,
+      save: (claim, token) => page.request.post(path.replace(/lease$/, 'saves'), {
+        headers:{...headers,'X-Edit-Lease':token},
+        data:{claim,expectedRevision:0,requestId:randomUUID(),baseFiles:[],confirmations:[{}],risks:[],confirmedRiskIds:[]}
+      }),
       acquire: (data, takeover = false) => page.request.post(path + 's?takeover=' + takeover,{headers,data}),
       send: (method,data,token) => page.request.fetch(path,{method,data,headers:{...headers,'X-Edit-Lease':token}})
     }
@@ -112,6 +116,7 @@ export async function exerciseLeases({local, api, compose, roots, fixture, mark}
   await click(b,'Take over and reload')
   await button(b,'End editing').waitFor()
   await service(b).getByText('busybox:2',{exact:true}).waitFor()
+  assert.equal((await (await winner.save(claim,lease)).json()).code,'LEASE_LOST')
   assert.equal(await b.getByText(/local-a/).count(),0)
   assert.equal((await renew()).status(),409)
   assert.equal(await button(a,'Undo').count(),0)
@@ -145,6 +150,7 @@ export async function exerciseLeases({local, api, compose, roots, fixture, mark}
   await sleep(Date.parse(orphan.status.expiresAt) - Date.parse(orphan.status.lastActive) + 150)
   assert.equal((await clients[0].send('PUT',old,orphan.lease)).status(),409)
   assert.equal((await clients[0].send('DELETE',old,orphan.lease)).status(),409)
+  assert.equal((await (await clients[0].save(old,orphan.lease)).json()).code,'LEASE_LOST')
   assert.equal(fixture('cat /workspace/dev/team/dashboard/worker/docker-compose.yml').trim(),
     'services:\n  worker: {image: busybox:2}')
   await Promise.all(pages.map(p => p.close()))

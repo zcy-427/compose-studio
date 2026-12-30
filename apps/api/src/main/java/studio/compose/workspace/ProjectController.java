@@ -115,6 +115,10 @@ class ProjectController {
     }
 
     <T> T access(UUID id, Open request, MountedFiles.Operation<T> operation) throws IOException {
+        return access(id, request, Set.of(), operation);
+    }
+
+    <T> T access(UUID id, Open request, Set<String> previouslyOpened, MountedFiles.Operation<T> operation) throws IOException {
         var location = online(request.rootId()).orElseThrow(IOException::new);
         var files = request.files();
         if (request.relativePath() == null || files == null || files.isEmpty() || files.size() > 50)
@@ -124,8 +128,11 @@ class ProjectController {
              WHERE root_id = ? AND relative_path = ? AND project_id = ? AND present
             """).params(request.rootId(), request.relativePath(), id)
             .query((rs, n) -> new Entry(rs.getString(1), List.of((String[]) rs.getArray(2).getArray()))).optional();
-        if (entry.isEmpty() || files.stream().anyMatch(f -> f == null || !entry.get().candidates().contains(f)))
-            throw new IOException();
+        if (entry.isEmpty()) throw new IOException();
+        for (String file : files) {
+            if (file == null || (!entry.get().candidates().contains(file) && !previouslyOpened.contains(file)))
+                throw new IOException();
+        }
         return MountedFiles.access(location.path(), request.relativePath(), entry.get().key(), location.root().mode(), operation);
     }
 }

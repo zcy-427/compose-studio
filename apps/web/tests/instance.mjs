@@ -279,7 +279,7 @@ try {
     async () => {
       await exerciseLeases({ local, api, compose, roots, fixture, mark })
       await exerciseDrafts({ local, fixture, mark, checkLogs })
-      await exerciseSaves({ local, fixture, mark })
+      await exerciseSaves({ local, fixture, mark, roots })
     })
   checkLogs('fictional-outside-data','fictional-env-data')
   console.log('Mounted search, selection, read-only aliases and boundary checks OK')

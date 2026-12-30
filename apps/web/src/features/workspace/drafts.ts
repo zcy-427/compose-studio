@@ -12,11 +12,16 @@ type Target = Snapshot['baseFiles'][number] & { fileId: string }
 export type Written = { requestId: string; state: 'SAVED'; revision: number; results: (Target & { state: 'WRITTEN' })[] }
 export type StoredDraft = { revision: number; snapshot: Snapshot | null }
 export type Receipt = { revision: number; omissions: string[] }
+export type Comparison = { comparisonId: string; files: (Snapshot['baseFiles'][number] & { text: string | null })[] }
+export type Choice = 'local' | 'disk' | 'merge' | 'restore' | 'delete'
+export type Resolution = { comparisonId: string; decisions: { path: string; choice: Choice }[] }
 export type Channel = {
   working: Project
   conflict: boolean
   omissions: string[]
-  save: (snapshot: Snapshot) => Promise<Receipt>
+  previous: Snapshot | null
+  compare: (files: Snapshot['baseFiles']) => Promise<Comparison>
+  save: (snapshot: Snapshot, resolution?: Resolution) => Promise<Receipt>
   write: (targets: Target[]) => Promise<Written>
 }
 
@@ -51,11 +56,11 @@ function projectLines(original: string | undefined, text: string): Line[] {
   })
 }
 
-function projectSnapshot(disk: Project, working: Project, policies: Policies): Snapshot {
+export function projectSnapshot(disk: Project, working: Project, policies: Policies): Snapshot {
   const files: Change[] = []
   for (const { id, path, text } of working.files) {
     const base = disk.files.find(f => f.path === path)
-    if (base?.text === text) continue
+    if (base?.text === text && disk.baseFiles?.find(f => f.path === path)?.diskRevision !== null) continue
     const overlayFor = base ? null : working.environments.find(e => e.fileIds.includes(id))!.id
     if (!base && (privateText.test(path) || !/^[a-z0-9][a-z0-9_.-]{0,240}\.ya?ml$/i.test(path))) throw Error()
     files.push({ path, overlayFor, lines: projectLines(base?.text, text) })
@@ -90,12 +95,26 @@ export function recover(disk: Project, snapshot: Snapshot | null) {
   return { working: { ...disk, files, environments }, conflict: false, omissions }
 }
 
+type Reason = 'diskChanged' | 'draftOutdated' | 'saveReadOnly' | 'saveMount' | 'saveOutside' | 'saveLost' |
+  'saveDeleted' | 'saveExists' | 'saveUnsafe' | 'saveConflict'
+
+function problem(error: unknown) {
+  const { code, file } = (error ?? {}) as { code?: string; file?: string }
+  const reasons: Record<string, Reason> = {
+    BASE_CHANGED: 'diskChanged', DISK_CONFLICT: 'saveConflict', FILE_DELETED: 'saveDeleted',
+    REVISION_CONFLICT: 'draftOutdated', TARGET_EXISTS: 'saveExists', TARGET_UNAVAILABLE: 'saveOutside',
+    OUTSIDE_PROJECT: 'saveOutside', ENTRY_UNAVAILABLE: 'saveMount', READ_ONLY: 'saveReadOnly',
+    LEASE_LOST: 'saveLost', UNSAFE_SOURCE: 'saveUnsafe'
+  }
+  return { code, file, reason: reasons[code ?? ''] }
+}
+
 type Ack = {
   project: Project; omissions: string[]; attempt?: number; snapshot?: Snapshot; policies?: Policies
-  failure?: 'draftFailed' | 'draftOutdated' | 'diskChanged'
+  failure?: 'draftFailed' | Reason; file?: string
 }
 type Checks = { report?: Report; policies: Policies; pending: boolean; failed?: boolean }
-type Outcome = { project: Project; message: 'diskUpdated' | 'saveBlocked' | 'saveUnsafe' | 'saveProtected' |
+type Outcome = { project: Project; file?: string; message: Reason | 'diskUpdated' | 'saveBlocked' | 'saveProtected' |
   'saveFailed' | 'saveUnknown' | 'saveConflict' }
 
 function checkBatch(snapshot: Snapshot, checks: Checks, working: Project): Outcome['message'] | undefined {
@@ -120,7 +139,7 @@ export function useDraft(disk: Project, working: Project, channel: Channel | und
   const last = useRef<Project | undefined>(ack.project)
   const queue = useRef(Promise.resolve())
   const { policies, report, failed, pending } = checks
-  const changed = working.files.some((f, i) => f.text !== disk.files[i]?.text)
+  const changed = working.files.some((f, i) => f.text !== disk.files[i]?.text || disk.baseFiles?.[i]?.diskRevision === null)
 
   // A manual save bypasses the idle timer, not the ordered draft channel.
   // Pause autosave in flight: later edits need the *returned* disk baseline.
@@ -138,9 +157,8 @@ export function useDraft(disk: Project, working: Project, channel: Channel | und
           last.current = working
           setAck({ project: working, omissions, attempt, snapshot, policies })
         } catch (error) {
-          const failure = error === 'BASE_CHANGED' ? 'diskChanged' :
-            error === 'REVISION_CONFLICT' ? 'draftOutdated' : 'draftFailed'
-          setAck({ project: working, omissions: [], failure })
+          const { reason, file } = problem(error)
+          setAck({ project: working, omissions: [], failure: reason ?? 'draftFailed', file })
           if (current) request(false)
         } finally {
           setSending(false)
@@ -158,7 +176,11 @@ export function useDraft(disk: Project, working: Project, channel: Channel | und
     const snapshot = ack.snapshot
     const blocked = channel.omissions.length ? 'saveUnsafe' : checkBatch(snapshot, checks, working)
     request(false)
-    if (blocked) { setOutcome({ project: working, message: blocked }); return }
+    if (blocked) {
+      setOutcome({ project: working, message: blocked, file: ack.omissions[0] ?? channel.omissions[0] ??
+        snapshot.files.find(f => f.overlayFor)?.path })
+      return
+    }
     const targets = snapshot.files.map(({ path }) => ({
       ...snapshot.baseFiles.find(b => b.path === path)!, fileId: working.files.find(f => f.path === path)!.id
     }))
@@ -171,11 +193,11 @@ export function useDraft(disk: Project, working: Project, channel: Channel | und
       setDisk({ ...working, baseFiles })
       setOutcome({ project: working, message: 'diskUpdated' })
     }).catch(error => {
-      const message = error === 'BASE_CHANGED' || error === 'REVISION_CONFLICT' ? 'saveConflict' :
-        error === 'UNSAFE_SOURCE' ? 'saveUnsafe' : error === 'PROTECTION_PENDING' ? 'saveProtected' :
-        error === 'CHECK_INCOMPLETE' || error === 'RISK_CONFIRMATION_REQUIRED' ? 'saveBlocked' :
-        error === 'WRITE_FAILED' || error === 'MODIFICATION_SET_MISMATCH' ? 'saveFailed' : 'saveUnknown'
-      setOutcome({ project: working, message })
+      const { reason, code, file } = problem(error)
+      const message = reason ?? (code === 'PROTECTION_PENDING' ? 'saveProtected' :
+        code === 'CHECK_INCOMPLETE' || code === 'RISK_CONFIRMATION_REQUIRED' ? 'saveBlocked' :
+        code === 'WRITE_FAILED' || code === 'MODIFICATION_SET_MISMATCH' ? 'saveFailed' : 'saveUnknown')
+      setOutcome({ project: working, message, file })
     }).finally(() => setWriting(false))
   }, [requested, writing, readOnly, changed, channel, sending, ack, attempt, working, checks, setDisk])
 
@@ -183,15 +205,35 @@ export function useDraft(disk: Project, working: Project, channel: Channel | und
   const busy = writing || requested
   const save = !busy && !readOnly && changed && !channel.conflict && outcome?.message !== 'saveUnknown'
     ? () => { setOutcome(undefined); retry(n => n + 1); request(true) } : undefined
-  if (channel.conflict) return { message: t.draftConflict, warning: true, local: working !== disk }
+  const resolve = async (baseline: Project, next: Project, resolution: Resolution) => {
+    if (resolution.decisions.some(d => d.choice === 'delete' && working.environments.some(e =>
+      policies[e.id].protected && e.fileIds.some(id => working.files.find(f => f.id === id)?.path === d.path))))
+      throw Error(t.saveProtected)
+    const snapshot = projectSnapshot(baseline, next, policies)
+    if (snapshot.files.some(f => f.lines.includes(null) || f.overlayFor) || channel.omissions.length) throw Error(t.saveUnsafe)
+    try {
+      await channel.save(snapshot, resolution)
+    } catch (error) {
+      throw Error(t[problem(error).reason ?? 'compareAgain'])
+    }
+    setDisk(baseline)
+    last.current = next
+    setAck({ project: next, omissions: [] })
+    setOutcome(undefined)
+    if (snapshot.files.length) { retry(n => n + 1); request(true) }
+  }
+  const compare = (reason?: string) => !readOnly && ['diskChanged','saveConflict','saveDeleted'].includes(reason ?? '')
+  if (channel.conflict) return { message: t.draftConflict, warning: true, local: working !== disk, compare: true }
   if (busy) return { message: t.savingProject, local: true }
   if (sending || ack.project !== working)
     return { save, message: readOnly ? t.draftFailed : t.draftWaiting, local: true, warning: readOnly }
-  if (ack.failure) return { save, message: t[ack.failure], local: true, warning: true,
+  if (ack.failure) return { save, message: t[ack.failure], local: true, warning: true, file: ack.file,
+    compare: compare(ack.failure), resolve,
     retry: ack.failure === 'draftFailed' ? () => retry(n => n + 1) : undefined }
   const excluded = ack.omissions.length > 0
   const result = outcome?.project === working || outcome?.message === 'saveUnknown' ? outcome.message : undefined
   const message = result ? t[result] : !changed ? '' : working === channel.working ? t.draftRestored : t.draftSaved
-  return { save, message, omitted: ack.omissions.join(', '), local: excluded && working !== channel.working,
+  return { save, message, file: result && outcome?.file, compare: compare(result), resolve,
+    omitted: ack.omissions.join(', '), local: excluded && working !== channel.working,
     warning: excluded || !!result && result !== 'diskUpdated' }
 }

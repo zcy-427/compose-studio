@@ -14,6 +14,7 @@ $stages = @(
   'Exclusive editing, handoff, disconnected copies and lease expiry OK'
   'Safe drafts, unfinished YAML, handoff, stale revisions and disk isolation OK'
   'Project save, full target set, safety gates, late edits and disk readback OK'
+  'Conflict review, revision fences, exclusive restore and merged disk readback OK'
   'Mounted search, selection, read-only aliases and boundary checks OK'
   'New browser, persistence and mount permissions OK'
   'Password, logout and idle expiry OK'

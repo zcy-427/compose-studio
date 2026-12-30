@@ -134,6 +134,10 @@ final class MountedFiles {
     }
 
     static List<Source> read(SecureDirectoryStream<Path> dir, List<String> names) throws IOException {
+        return read(dir, names, false);
+    }
+
+    static List<Source> read(SecureDirectoryStream<Path> dir, List<String> names, boolean allowMissing) throws IOException {
         var sources = new ArrayList<Source>();
         var seen = new HashSet<String>();
         int remaining = 5 * MIB;
@@ -141,9 +145,19 @@ final class MountedFiles {
             if (!yaml(name) || !seen.add(Normalizer.normalize(name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT)))
                 throw new IOException();
             Path leaf = Path.of(name);
-            var attrs = attributes(dir, leaf);
+            BasicFileAttributes attrs;
+            try {
+                attrs = attributes(dir, leaf);
+            } catch (NoSuchFileException e) {
+                if (!allowMissing) throw e;
+                sources.add(new Source(name, null, null));
+                continue;
+            }
             int limit = Math.min(MIB, remaining);
-            if (!attrs.isRegularFile() || attrs.size() > limit) throw new IOException();
+            if (!attrs.isRegularFile() || attrs.size() > limit) {
+                if (allowMissing) throw new SaveConflicts.Blocked("TARGET_UNAVAILABLE", name);
+                throw new IOException();
+            }
             try (var channel = dir.newByteChannel(leaf, Set.of(StandardOpenOption.READ, NOFOLLOW_LINKS))) {
                 byte[] bytes = Channels.newInputStream(channel).readNBytes(limit + 1);
                 if (bytes.length > limit) throw new IOException();
@@ -154,5 +168,15 @@ final class MountedFiles {
             }
         }
         return sources;
+    }
+
+    static void requireAbsent(SecureDirectoryStream<Path> dir, String name) throws IOException {
+        if (!yaml(name)) throw new IOException();
+        try {
+            attributes(dir, Path.of(name));
+            throw new SaveConflicts.Blocked("TARGET_EXISTS", name);
+        } catch (NoSuchFileException absent) {
+            // Never read the contents of a new or unregistered target.
+        }
     }
 }

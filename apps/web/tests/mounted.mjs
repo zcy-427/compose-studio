@@ -94,6 +94,7 @@ export async function mounted(page, roots, fixture, api, stage, leases) {
     await page.keyboard.press('End')
     await page.keyboard.insertText('not-an-edit')
     await page.keyboard.press('Control+s')
+    if (root === limited) await show('Not written. File or entry is read only.')
     assert.equal(await lines.innerText(),before)
     await click('Merged')
     await page.getByRole('region',{name:'Read only'}).getByText(/always/).waitFor()

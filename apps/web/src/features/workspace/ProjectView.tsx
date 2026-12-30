@@ -19,6 +19,7 @@ import { Refactor } from './Refactor'
 import { replaceFiles } from './history'
 import { useDraft, type Channel } from './drafts'
 import { useEditLease } from './EditLease'
+import { ConflictPanel } from './ConflictPanel'
 import type { Session as Access } from '../../storage/api'
 import './editor.css'
 
@@ -111,6 +112,7 @@ function Editor({ project: initialProject, dark, t, dirty, heading, importer, re
   const [jump, setJump] = useState<Range>()
   const surface = useRef<HTMLDivElement>(null)
   const [notice, setNotice] = useState(false)
+  const [comparing, setComparing] = useState(false)
   const profiles = enabled[envId] ?? none
   const { result, diagram } = useAnalysis(files, working.common, env, profiles,
     channel && channel.working !== project && draft === channel.working ? project : undefined)
@@ -119,7 +121,7 @@ function Editor({ project: initialProject, dark, t, dirty, heading, importer, re
   const current = files.find(f => f.id === active)!
   const unused = unassigned(draft)
   const others = files.filter(f => !env.fileIds.includes(f.id) && !unused.includes(f))
-  const modified = files.filter((f, i) => f.text !== project.files[i]?.text)
+  const modified = files.filter((f, i) => f.text !== project.files[i]?.text || project.baseFiles?.[i]?.diskRevision === null)
   const issue = result?.issue
   const path = files.find(f => f.id === issue?.fileId)?.path
   const selected = diagram && cursor?.fileId === active ? atSource(diagram, active, cursor.offset)?.id : undefined
@@ -148,7 +150,8 @@ function Editor({ project: initialProject, dark, t, dirty, heading, importer, re
       if (!surface.current || surface.current.closest('[hidden]')) return
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
       e.preventDefault()
-      if (readOnly || e.repeat || document.querySelector('dialog[open]')) return
+      if (e.repeat || document.querySelector('dialog[open]')) return
+      if (readOnly) { setNotice(true); return }
       if (project.mount) saved?.save?.()
       else setNotice(true)
     }
@@ -336,10 +339,21 @@ function Editor({ project: initialProject, dark, t, dirty, heading, importer, re
     </div>
     {bar(saved && (saved.message || sessionOnly || saved.omitted) ? <>
       <span className={saved.warning ? 'warning' : undefined}>{saved.message}</span>
+      {saved.file && <bdi> · {saved.file}</bdi>}
+      {saved.compare && <button onClick={() => setComparing(true)}>{t.compareFiles}</button>}
       {saved.retry && <button onClick={saved.retry}>{t.retryDraft}</button>}
       {saved.omitted && <span className="warning"> · {t.draftOmitted} <bdi>{saved.omitted}</bdi></span>}
       {sessionOnly && <span className="warning">{saved.message && ' · '}{t.draftSession}</span>}
     </> : null, <button onClick={saved?.save} disabled={!saved?.save} title="Ctrl + S">{t.saveProject}</button>)}
+    {comparing && channel && !readOnly && <ConflictPanel t={t} channel={channel} disk={project} working={draft}
+      close={() => setComparing(false)} apply={async (baseline, next, resolution) => {
+        if (!saved?.resolve) throw Error(t.compareAgain)
+        await saved.resolve(baseline, next, resolution)
+        // Old undo entries refer to the pre-comparison disk and may contain deleted files.
+        setHistory({ initial: { project: next, positions }, steps: [], index: 0 })
+        if (!next.files.some(f => f.id === active)) source(next.environments.find(e => e.id === envId)!.fileIds[0])
+        setComparing(false)
+      }}/>}
     <div className="panes" data-mode={mode}>
       {sidebar && <nav className="file-tree">
         {add}
@@ -465,6 +479,9 @@ function Editor({ project: initialProject, dark, t, dirty, heading, importer, re
       {stale && mode === 'code' && <span className="warning">{t.stale}</span>}
       {cursor?.fileId === active && !visibleMerged && !properties && !relations && <span aria-label={t.location}>{cursor.line}:{cursor.column}</span>}
       {!readOnly && <button aria-label={t.variables} onClick={() => setShowVariables(true)}><Braces size={15}/>{t.variables}</button>}
+      {project.mount && readOnly && notice && <span className="warning">
+        {project.mount.mode === 'RO' ? t.saveReadOnly : t.leaseUnknown}
+      </span>}
       {project.mount ? <span>{[project.mount.rootName, project.mount.relativePath].filter(Boolean).join(' / ')}
         {' · '}{t.mountMode}: {t[project.mount.mode]}</span> : <span>{notice ? t.temporaryEdit : t.temporary}</span>}
     </div>

@@ -10,7 +10,7 @@ export type Environment = { variables?: VariableScope; id: string; name: string;
 export type Mount = { id: string; rootId: string; relativePath: string; mode: 'RO' | 'RW'; rootName: string; candidates?: string[] }
 export type Project = {
   mount?: Mount
-  baseFiles?: { path: string; diskRevision: string }[]
+  baseFiles?: { path: string; diskRevision: string | null }[]
   common?: VariableScope; name: string; files: SourceFile[]; environments: Environment[]
   restored?: Settings & { session: Session }
 }

@@ -17,7 +17,7 @@ function plan(entry: Entry, rootName: string, t: Copy): Project {
   const files = candidates.map((path, i) => ({ id: 'f' + i, path, text: '' }))
   const project = propose(files, t)
   if (!candidates.some(path => base.test(path))) project.environments[0].fileIds = []
-  return { ...project, name, mount: { id, rootId, relativePath, mode, rootName } }
+  return { ...project, name, mount: { id, rootId, relativePath, mode, rootName, candidates } }
 }
 
 export async function readMount(project: Project, session: Session): Promise<Project> {
@@ -25,10 +25,11 @@ export async function readMount(project: Project, session: Session): Promise<Pro
   const { id, rootId, relativePath } = mount
   const assigned = new Set(project.environments.flatMap(e => e.fileIds))
   const files = project.files.filter(f => assigned.has(f.id))
-  const opened = await request<{ mode: Mount['mode']; files: { path: string; text: string }[] }>(
+  const opened = await request<{ mode: Mount['mode']; files: { path: string; text: string; diskRevision: string }[] }>(
     'projects/' + id + '/open', 'POST', session, { rootId, relativePath, files: files.map(f => f.path) })
   return { ...project, mount: { ...mount, mode: opened.mode },
-    files: opened.files.map((f, i) => ({ ...f, id: files[i].id })) }
+    baseFiles: opened.files.map(({ path, diskRevision }) => ({ path, diskRevision })),
+    files: opened.files.map(({ path, text }, i) => ({ path, text, id: files[i].id })) }
 }
 
 export function MountedProjects({ roots, session, t, revision, busy, choose }: {

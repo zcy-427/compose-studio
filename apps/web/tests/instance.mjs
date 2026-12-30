@@ -9,6 +9,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { exerciseDrafts } from './drafts.mjs'
 import { exerciseLeases } from './leases.mjs'
 import { seed, mounted } from './mounted.mjs'
 import { narrowExample, temporary } from './temporary.mjs'
@@ -267,7 +268,10 @@ try {
   await show(other,'Offline')
   const mark = label => { stage = label }
   const offlineEntry = await mounted(other, roots, fixture, api, mark,
-    () => exerciseLeases({ local, api, compose, roots, fixture, mark }))
+    async () => {
+      await exerciseLeases({ local, api, compose, roots, fixture, mark })
+      await exerciseDrafts({ local, fixture, mark, checkLogs })
+    })
   checkLogs('fictional-outside-data','fictional-env-data')
   console.log('Mounted search, selection, read-only aliases and boundary checks OK')
   await other.close()

@@ -12,7 +12,26 @@ import studio.compose.workspace.EditLeases.*;
 class LeaseController {
     private final EditLeases leases;
 
-    LeaseController(EditLeases leases) { this.leases = leases; }
+    private final ProjectDrafts drafts;
+
+    LeaseController(EditLeases leases, ProjectDrafts drafts) {
+        this.leases = leases;
+        this.drafts = drafts;
+    }
+
+    @GetMapping("/draft")
+    ProjectDrafts.Draft read(@PathVariable UUID id, @RequestParam UUID rootId, @RequestParam String relativePath,
+            @RequestParam UUID tabId, @RequestParam long generation, HttpSession session,
+            @RequestHeader("X-Edit-Lease") String token) {
+        var claim = new Claim(new Entry(rootId, relativePath), tabId, generation);
+        return leases.whileHeld(id, claim, session, token, () -> drafts.load(id));
+    }
+
+    @PutMapping("/draft")
+    ProjectDrafts.Receipt save(@PathVariable UUID id, @RequestBody ProjectDrafts.Update update,
+            HttpSession session, @RequestHeader("X-Edit-Lease") String token) {
+        return leases.whileHeld(id, update.claim(), session, token, () -> drafts.save(id, update));
+    }
 
     @ExceptionHandler(Rejected.class)
     ResponseEntity<Problem> rejected(Rejected error) {

@@ -19,7 +19,7 @@ ln -s /tmp/external linked
 ln -s /tmp/external/compose.yaml team/dashboard/outside.yml
 `
 
-export async function mounted(page, roots, fixture, api, stage) {
+export async function mounted(page, roots, fixture, api, stage, leases) {
   const [dev, prod, limited] = roots
   const button = name => page.getByRole('button', {name, exact:true})
   const click = name => button(name).click()
@@ -39,7 +39,7 @@ export async function mounted(page, roots, fixture, api, stage) {
   const inspect = root => 'Open read-only · ' + root.name + ' / ' + path
   await button(inspect(dev)).waitFor()
   const entries = (await get('projects')).items
-  assert.equal(entries.length, 5)
+  assert.equal(entries.length, 7)
   assert.ok(!/workspace\/|outside|\.env|fictional|nginx|physicalKey/.test(JSON.stringify(entries)))
   const aliases = entries.filter(e => e.relativePath === path)
   const primary = aliases.find(e => e.rootId === dev.id)
@@ -60,7 +60,7 @@ export async function mounted(page, roots, fixture, api, stage) {
   assert.deepEqual(reads.splice(0),[['docker-compose.yml']])
   const search = page.getByRole('searchbox')
   await search.fill('dashBOARD/wo')
-  assert.equal(await page.locator('.mount-entry').count(),2)
+  assert.equal(await page.locator('.mount-entry').count(),3)
   await search.fill('EDGE')
   assert.equal(await page.locator('.mount-entry').count(),1)
   await click('Assign files · 生产 / edge')
@@ -108,6 +108,7 @@ export async function mounted(page, roots, fixture, api, stage) {
   await click('Workspace')
   await button(inspect(dev)).waitFor()
 
+  await leases()
   stage('mount path boundary')
   const payload = {rootId:dev.id,relativePath:path,files:['compose.yaml']}
   const endpoint = api('projects/' + primary.id + '/open')

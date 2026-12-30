@@ -71,12 +71,12 @@ function EnvironmentRow({ id, state, t }: { id: string; state: ReturnType<typeof
   </div>
 }
 
-export function Protection({ state, t, close, discard }: {
-  state: ReturnType<typeof useProtection>; t: Copy; close: () => void; discard: (files: Project['files']) => void
+export function Protection({ readOnly, state, t, close, discard }: {
+  readOnly: boolean; state: ReturnType<typeof useProtection>; t: Copy; close: () => void; discard: (files: Project['files']) => void
 }) {
   const { policies, pending, failed } = state
   return <Panel t={t} title={t.protection} close={close} dismiss={t.done}>
-    {Object.keys(policies).map(id => <EnvironmentRow key={id} id={id} state={state} t={t}/>)}
+    {!readOnly && Object.keys(policies).map(id => <EnvironmentRow key={id} id={id} state={state} t={t}/>)}
     {!pending ? <p>{failed ? t.failed : t.checking}</p> : !pending.length && <p>{t.noPending}</p>}
     {pending?.map(({ id, changes, unknown, restore }) => <div className="entries" key={id}>
       <h3>{t.pendingReview} · {policies[id].name}</h3>
@@ -88,7 +88,7 @@ export function Protection({ state, t, close, discard }: {
       {!restore && <p className="warning">{t.linkedChanges}</p>}
       <div className="panel-row">
         <button className="primary" onClick={() => state.accept(id)}>{t.acceptChanges}</button>
-        <button disabled={!restore} onClick={() => {
+        <button disabled={readOnly || !restore} onClick={() => {
           if (restore && confirm(t.discardConfirm)) { discard(restore); close() }
         }}>{t.discardChanges}</button>
       </div>

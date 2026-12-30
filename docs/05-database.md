@@ -4,7 +4,7 @@
 
 ## 1. 数据归属
 
-4.1 的 [V1 迁移](../apps/api/src/main/resources/db/migration/V1__instance.sql) 建立实例设置和目录关联。偏好只在迁移时初始化；启动时按 mount_key 同步目录名称和模式，不删除离线关联。未声明的记录不对外提供访问。[V2 迁移](../apps/api/src/main/resources/db/migration/V2__mounted_projects.sql) 为挂载项目建立索引。下表其余字段和表为后续设计。
+4.1 的 [V1 迁移](../apps/api/src/main/resources/db/migration/V1__instance.sql) 建立实例设置和目录关联。偏好只在迁移时初始化；启动时按 mount_key 同步目录名称和模式，不删除离线关联。未声明的记录不对外提供访问。[V2 迁移](../apps/api/src/main/resources/db/migration/V2__mounted_projects.sql) 为挂载项目建立索引。[V3 迁移](../apps/api/src/main/resources/db/migration/V3__edit_leases.sql) 建立编辑租约。下表其余字段和表为后续设计。
 
 V2 的 `projects` 保存 UUID、物理目录键和创建时间；Linux 目录键由文件系统提供（设备和 inode），不发给浏览器。相同物理目录的多个入口共用 ID，权限每次按当前挂载核对。`project_entries` 用根目录 ID 和相对路径定位入口，另存项目 ID、候选文件名数组、最近修改时间与扫描可见性 `present`。完整扫描才标记不再出现的入口，不删除记录；离线不改索引。文件正文、变量值和只读会话的组合不入库。
 
@@ -26,7 +26,7 @@ V1 中 `instance_settings.id` 是固定为 1 的 smallint，`workspace_roots.id`
 | projects | kind: IMPORTED/MOUNTED，name: text，physical_key?: text，revision: bigint，metadata: jsonb | 已绑定的物理项目键唯一；未绑定的导入项目无物理键。metadata 含环境、布局、文件关联、检查与保护设置，不含变量值。 |
 | project_entries | root_id: FK workspace_roots，relative_path: text，project_id: FK projects，excluded: boolean | 主键 (root_id,relative_path)。多个入口可指向同一项目。移除时标记排除，手动恢复；离线不删除关联。 |
 | project_files | project_id: FK projects，file_key: text，path: text，disk_revision?: text，kind: text | 主键 (project_id,file_key)，同项目规范路径唯一。记录已知文件及其基线，不把索引当成文件正文。 |
-| edit_leases | project_id: FK projects，holder_ref?: text，generation: bigint，expires_at?: timestamptz | 项目主键，一行一个当前代次。holder_ref 为服务端临时会话引用，不含密码或可复用凭证。释放保留代次，失效后旧请求不可续写。 |
+| edit_leases | project_id: FK projects，generation，root_id，relative_path，holder_ref?，tab_id，device，last_active，expires_at，requested_until? | 每个物理项目一行。holder_ref 是随机 UUID，不保存会话 ID 或租约凭证。释放后保留记录、清空引用并递增代次。过期按下一空闲代次处理。 |
 | project_drafts | project_id: FK projects，base_files: jsonb，snapshot: jsonb，dirty_files: jsonb，pending: jsonb，accepted_risks: jsonb，omissions: jsonb | 项目主键。基线记录文件版本和可安全保留的比较依据；保存脱敏快照、未写回文件、待应用组及排除位置。pending 只表示受保护变更；accepted_risks 默认为空数组。 |
 | save_batches | project_id: FK projects，request_id: uuid，base_revision: bigint，recovery_id?: FK snapshots，state: text，results: jsonb | (project_id,request_id) 唯一。记录预期路径、前后版本与逐文件结果，不存请求正文。按项目和状态查找中断批次。 |
 | recycle_entries | project_id: FK projects，original_path: text，storage_key: text，deleted_at: timestamptz | 只记录可回收的已选配置文件。内容放在受控位置，不能复制凭据或业务数据。还原必须重新检查权限和同名文件。 |
@@ -58,7 +58,7 @@ V1 中 `instance_settings.id` 是固定为 1 的 smallint，`workspace_roots.id`
 
 | 操作 | 数据库负责 | 文件系统边界与恢复 |
 |---|---|---|
-| 取得或接管编辑权 | 按同一物理项目串行更新持有者、代次和过期时间。校验会话、标签、代次和有效期。 | 不是宿主机文件锁。接管后重新读取磁盘和可恢复草稿，未传递会话敏感值。 |
+| 取得或接管编辑权 | 在同一事务内锁定 projects 行（FOR NO KEY UPDATE），再检查入口、会话、标签、代次和数据库时钟。受保护操作通过 EditLeases.whileHeld 持锁至事务结束，接管请求不撤销活跃租约。 | 不是宿主机文件锁。接管后重新读取磁盘和可恢复草稿，未传递会话敏感值。 |
 | 保存草稿 | 核对预期项目修订和租约，更新草稿、元数据和项目修订，作为一笔事务。 | 不改项目文件或磁盘基线。原会话晚到的响应不清除新编辑。 |
 | 保存项目 | 先持久化准备记录及安全恢复依据。整批成功时在同一事务更新文件版本、草稿状态、项目修订、批次结果和已确认风险。失败或回退不新增确认。 | 在文件层重新检查每个目标。若中断则核对实际版本，区分未写、已写、已回退、需手动恢复。禁止仅因数据库回滚就宣布文件已恢复。 |
 | 创建历史 | 核对项目修订，在同一事务写入快照及全部安全文件。正式版本分配递增序号；失败不留空版本。 | 记录的是明确选定的工作状态，不表示已写回磁盘。不可把未确认变更发布为正式版本。 |
@@ -88,4 +88,4 @@ V1 中 `instance_settings.id` 是固定为 1 的 smallint，`workspace_roots.id`
 2. 恢复前检查格式、引用和目录映射，先备份当前实例。不能完成保护或存在未解决的保存批次时停止切换。恢复失败时保留原实例可用状态。
 3. 在新部署声明的权限内重新关联挂载。原租约无效，重新取得编辑权。路径缺失或磁盘内容与历史不同，保留离线或冲突状态，不直接覆盖。
 
-V1 已建立实例设置与目录表。后续迁移顺序拟为：项目、入口与文件索引 → 草稿和租约 → 快照及文件 → 保存和回收记录 → 资源库、对话、备份任务。内置样例不含真实凭据。
+V1–V3 已建立实例设置、目录、挂载项目入口和租约。后续迁移顺序拟为：文件索引与草稿 → 快照及文件 → 保存和回收记录 → 资源库、对话、备份任务。内置样例不含真实凭据。

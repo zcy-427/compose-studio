@@ -144,13 +144,16 @@ export function Workspace({ t, roots, session, refresh, busy, preferences, pause
     </div>}
     {project && <div className="project-host" hidden={home}>
       <Suspense fallback={<p role="status">{t.reading}</p>}>
-        <ProjectView key={generation} project={project} dark={dark} t={t} dirty={setDirty} importer={!home && importer}
-          heading={<>
-            <button aria-label={t.workspace} title={t.workspace} onClick={() => { setInside(false); setError(undefined) }}>
+        <ProjectView key={generation} project={project} access={session} active={!paused && !home} isDirty={dirty} dark={dark} t={t} dirty={setDirty} importer={!home && importer}
+          heading={editing => <>
+            <button aria-label={t.workspace} title={t.workspace} onClick={() => {
+              if (editing && dirty && !window.confirm(t.releaseLocal)) return
+              setInside(false)
+              setError(undefined)
+            }}>
               <ArrowLeft size={18}/>
             </button>
             <h1 tabIndex={-1} ref={title} title={project.name}>{project.name}</h1>
-            {project.mount && <span className="mount-readonly">{t.readonly}</span>}
           </>}/>
       </Suspense>
       {!home && preferences}

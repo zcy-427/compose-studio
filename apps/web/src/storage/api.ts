@@ -5,10 +5,15 @@ export type Root = { id: string; name: string; mode: 'RO' | 'RW'; available: boo
 export type Workspace = { session: Session; settings: Settings; roots: Root[] }
 export type Failure = 'database' | 'offline' | 'conflict' | 'denied' | 'unknown'
 
-export async function request<T>(path: string, method = 'GET', session?: Session, data?: unknown): Promise<T> {
+export async function request<T>(path: string, method = 'GET', session?: Session, data?: unknown,
+    { lease, background }: { lease?: string; background?: boolean } = {}): Promise<T> {
   const response = await fetch('/api/v1/' + path, {
     method, cache: 'no-store', signal: AbortSignal.timeout(8500),
-    headers: session ? { 'X-CSRF-TOKEN': session.csrfToken, 'Content-Type': 'application/json' } : {},
+    headers: {
+      ...(session ? { 'X-CSRF-TOKEN': session.csrfToken, 'Content-Type': 'application/json' } : {}),
+      ...(lease ? { 'X-Edit-Lease': lease } : {}),
+      ...(background ? { 'X-Studio-Background': '1' } : {})
+    },
     body: JSON.stringify(data)
   }).catch(() => { throw 'offline' })
   if (response.status === 503) throw 'database'

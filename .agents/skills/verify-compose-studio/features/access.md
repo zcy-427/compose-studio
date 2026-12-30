@@ -20,10 +20,10 @@ Preconditions: 运行 `npm run verify`。由脚本在独立卷上设置虚构密
 
 - **本机。** 确认空工作空间可进入，伪造转发来源的 roots 请求被拒。见 `Local workspace, CSRF, settings revision and preferences OK`。
 - **解锁。** 锁定时 settings 和 roots 均不可读。`locked.locator('input').fill(value)` 后 `click(locked, '解锁工作空间')`。先看到“密码错误或会话已失效，请重试。”，再用脚本准备的正确值进入 Workspace。另一新上下文仍被拒绝。
-- **退出与过期。** `click(locked, 'Sign out')` 后回到“实例密码”，旧会话不能读 settings。再次解锁后不操作 62 秒，roots 返回 401 或 403。见 `Password, logout and idle expiry OK`。
+- **退出与过期。** `click(locked, 'Sign out')` 后回到“实例密码”，旧会话不能读 settings。再次解锁，进入开发目录的 worker 并开始编辑。闲置 62 秒后 roots 返回 401 或 403，“End editing”消失，后台续期不延长登录。见 `Password, logout and idle expiry OK`。
 - **代理。** `trusted.goto(gateway)` 后出现 Workspace；无上游认证的请求得到 401，直连实例的 roots 请求被拒。见 `Reverse proxy and direct access denial OK`。核对所有阶段与最终退出码。
 
 ## Gotchas
 
-- 独立取证只有本机模式；它不能替代密码与代理检查。密码测试等待期不要运行额外探活或刷新。
+- 独立取证只有本机模式；它不能替代密码与代理检查。密码测试等待期保留工作台的正常续期，不运行额外探活或刷新。
 - 不记录请求头、Cookie、密码、令牌或浏览器状态。上游身份是受控测试凭证，不能据此声称真实身份提供商可用。

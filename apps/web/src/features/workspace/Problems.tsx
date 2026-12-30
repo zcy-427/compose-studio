@@ -45,8 +45,8 @@ export function useProblems(project: Project, env: string, enabled: Record<strin
   return { report, problems, ignored, setIgnored, rules, setRules, rescan: () => setFull(n => n + 1) }
 }
 
-export function Problems({ state, t, project, env, close, locate, apply }: {
-  state: ReturnType<typeof useProblems>; t: Copy; project: Project; env: string; close: () => void
+export function Problems({ readOnly, state, t, project, env, close, locate, apply }: {
+  readOnly: boolean; state: ReturnType<typeof useProblems>; t: Copy; project: Project; env: string; close: () => void
   locate: (id: string, range: Range) => void; apply: (id: string, candidate: Candidate) => void
 }) {
   const { problems, report, ignored, setIgnored, rules, setRules } = state
@@ -85,15 +85,15 @@ export function Problems({ state, t, project, env, close, locate, apply }: {
           {ref.service} {path(ref.fileId)}:{ref.line ?? 1}:{ref.column ?? 1}
         </button>)}
         {p.ignore && <button onClick={() => setIgnored([...ignored, p.ignore!])}>{t.ignore}</button>}
-        {!project.mount && p.fix && <button onClick={() => setPreview({ key: p.key, revision: report!.localRevision })}>{t.previewFix}</button>}
+        {!readOnly && p.fix && <button onClick={() => setPreview({ key: p.key, revision: report!.localRevision })}>{t.previewFix}</button>}
       </div>
-      {preview?.key === p.key && preview.revision === report?.localRevision && p.fix && <>
+      {!readOnly && preview?.key === p.key && preview.revision === report?.localRevision && p.fix && <>
         <b>{p.fix.service} · {p.fix.candidate.file.path}</b>
         <pre>{'− ' + p.fix.before + '\n+ ' + p.fix.after}</pre>
         <div className="panel-row"><button className="primary" onClick={() => apply(p.env, p.fix!.candidate)}>{t.applyFix}</button></div>
       </>}
     </div>)}
-    {!project.mount && environment && <details><summary>{t.optimizeRules}</summary>
+    {!readOnly && environment && <details><summary>{t.optimizeRules}</summary>
       <div className="entries">{optimizations.map(k => <label key={k}>{t[k]}
         <select value={rules[environment]?.[k] ?? ''} onChange={e => setRules({ ...rules,
           [environment]: { ...rules[environment], [k]: e.target.value || undefined } })}>

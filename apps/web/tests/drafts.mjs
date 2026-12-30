@@ -49,7 +49,7 @@ export async function exerciseDrafts({local, fixture, mark, checkLogs}) {
     writes.push(Date.now())
     sent.push(JSON.stringify(req.postDataJSON().snapshot))
   })
-  await Promise.all([open(a,'开发'),open(b,'Mirror')])
+  await open(a,'开发')
   await begin(a)
   await source(a)
   const start = Date.now()
@@ -86,6 +86,8 @@ export async function exerciseDrafts({local, fixture, mark, checkLogs}) {
   await capture(a,'stale')
 
   mark('draft privacy and handoff')
+  // Observe the current generation, not the lease from before the two reopens.
+  await open(b,'Mirror')
   const secret = 'fictional-inline-2'
   const variable = 'fictional-session-2'
   await click(a,'Session variables')

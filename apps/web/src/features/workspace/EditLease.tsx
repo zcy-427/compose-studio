@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Copy } from '../../app/strings'
 import { request, type Session } from '../../storage/api'
+import { recover, type Channel, type Receipt, type StoredDraft } from './drafts'
 import { readMount } from './MountedProjects'
 import { projectWorker, type Project, type YamlResult } from './project'
 
@@ -30,7 +31,7 @@ async function reload(project: Project, session: Session) {
 // One lifecycle per open project, independent of the app's settings heartbeat.
 // Credentials stay in this closure, never in the project, worker requests or exports.
 export function useEditLease(initial: Project, session: Session, active: boolean, dirty: boolean, t: Copy) {
-  const [loaded, setLoaded] = useState({ project: initial, version: 0 })
+  const [loaded, setLoaded] = useState<{ project: Project; version: number; channel?: Channel }>({ project: initial, version: 0 })
   const [view, setView] = useState<View>({})
   const perform = useRef<(action: Action) => void>(() => {})
   const mount = initial.mount
@@ -104,12 +105,28 @@ export function useEditLease(initial: Project, session: Session, active: boolean
             held = proof
             const fresh = await reload(initial, session)
             if (!current()) return
+            const endpoint = 'projects/' + id + '/draft'
+            const claim = { entry, tabId, generation: proof.generation }
+            const params = new URLSearchParams({ ...entry, tabId, generation: String(proof.generation) })
+            const headers = { lease: proof.lease }
+            const saved = await request<StoredDraft>(endpoint + '?' + params, 'GET', undefined, undefined, headers)
+            if (!current()) return
+            const restored = recover(fresh, saved.snapshot)
+            let expectedRevision = saved.revision
+            const save: Channel['save'] = async snapshot => {
+              if (disposed || held !== proof || Date.now() >= deadline) throw Error()
+              const result = await request<Receipt>(endpoint, 'PUT', session,
+                { claim, expectedRevision, snapshot }, headers)
+              if (held !== proof || disposed) throw Error()
+              expectedRevision = result.revision
+              return result
+            }
             // A slow re-read must not enable editing under a grant that has since expired.
             const next = await renew(proof)
             if (!current()) return
             status = next
             lost = false
-            setLoaded({ project: fresh, version: proof.generation })
+            setLoaded({ project: fresh, version: proof.generation, channel: { ...restored, save } })
           }
         } else {
           const next = held ? await renew(held) : await request<Status>(path + query, 'GET', undefined, undefined, { background })
@@ -177,9 +194,10 @@ export function useEditLease(initial: Project, session: Session, active: boolean
   const message = pending ? t.leaseWorking : editing ? status?.requested ? t.incomingTakeover : t.editingHere :
     !status ? (failed || lost ? t.leaseUnknown : t.leaseChecking) :
     occupied ? waiting ? t.waitForRelease : t.occupied : waiting ? t.handoffReady : t.readonly
-  const bar = mount && active && <div className="lease-bar">
+  const bar = (feedback: ReactNode) => mount && active && <div className="lease-bar">
     <span role="status" className={lost || failed || (editing && status?.requested) ? 'warning' : ''}>
-      {!editing && occupied && t.readonly + ' · '}{message}
+      {!editing && occupied && t.readonly + ' · '}{editing && feedback && !status?.requested ? feedback : message}
+      {editing && feedback && status?.requested && <> · {feedback}</>}
       {!editing && !pending && dirty && <>{status ? ' · ' : ' '}{t.localOnly}</>}
       {!editing && occupied && status.device && status.lastActive &&
         <> · {t[status.device]} · {t.lastActive} {new Date(status.lastActive).toLocaleTimeString(document.documentElement.lang)}</>}

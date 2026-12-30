@@ -18,6 +18,7 @@
 .lease-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 5px 18px; min-height: 41px; font-size: 14px; color: var(--secondary); background: var(--soft);
   border-bottom: 1px solid var(--line) }
+.lease-bar > span { min-width: 0; overflow-wrap: anywhere }
 .lease-bar button { color: var(--accent); padding: 4px 8px; white-space: nowrap }
 .lease-bar button:hover { background: var(--bg) }
 @media (max-width: 760px) {

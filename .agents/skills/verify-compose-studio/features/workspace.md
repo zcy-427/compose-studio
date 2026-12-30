@@ -8,6 +8,7 @@
 - `workspace-guide`：展开部署端添加目录的指南。
 - `workspace-refresh`：刷新后显示服务器返回的目录。
 - `workspace-mounts`：显示生效权限和不可用目录。
+- `workspace-draft`：改动端口、恢复未完成原文、核对仅限会话与保存失败。
 - `workspace-lease`：两个会话竞争编辑权，处理交接、断连及到期。
 - `workspace-projects`：搜索嵌套项目，确认非标准文件后按当前入口只读打开。
 
@@ -26,6 +27,8 @@ Preconditions: 取证脚本从空卷无挂载启动；目录表使用实例脚�
 - **挂载项目。** 完整回归中的 [mounted.mjs](../../../../apps/web/tests/mounted.mjs) 在隔离卷核对搜索、取消、显式选择、只读别名、越界和扫描后替换链接。查看 `40-discovery`、`40-combination`、`40-inspect`。切换密码模式时撤下生产挂载，确认原入口仍可见但不能打开。
 
 - **编辑权。** [leases.mjs](../../../../apps/web/tests/leases.mjs) 在开发和 Mirror 打开同一 worker。核对并发竞争、只读拒绝、持有者收到提示、取消后仍可编辑、交接重读外部改动和失锁保护。查看 `41-handoff`、`41-waiting`、`41-disconnected`。写入互斥用隔离数据库的临时事务模拟；不代替项目保存验收。
+
+- **安全草稿。** [drafts.mjs](../../../../apps/web/tests/drafts.mjs) 在开发与 Mirror 打开 drafts。核对 8081 已存而原件仍为 8080，重开未闭合引号时旧图禁用，接管不带回虚构值。查看 `2-saved`、`2-reopened`、`2-stale`、`2-handoff`、`2-failed`、`2-external`，对照断连、旧修订及外部修改后的输入与挂载原文。
 
 ## Gotchas
 

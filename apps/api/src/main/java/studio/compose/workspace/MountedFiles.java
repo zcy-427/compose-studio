@@ -15,7 +15,17 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 final class MountedFiles {
     record Folder(String path, String key, List<String> names, Instant modified) {}
     record Scan(List<Folder> folders, boolean incomplete) {}
-    record Source(String path, String text) {}
+    record Source(String path, String text, String diskRevision) {}
+
+    // Line references are valid only for the exact bytes opened, even after an
+    // external editor preserves the size and modification time of a file.
+    private static String revision(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
     private static final int MIB = 1024 * 1024;
     private static final Set<String> RESERVED = Set.of(
         "data", "database", "pgdata", "credentials", "volume", "volumes", "backup", "backups", "node_modules");
@@ -132,7 +142,7 @@ final class MountedFiles {
                 remaining -= bytes.length;
                 String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
                 if (text.indexOf(0) >= 0) throw new IOException();
-                sources.add(new Source(name, text));
+                sources.add(new Source(name, text, revision(bytes)));
             }
         }
         return sources;

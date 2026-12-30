@@ -17,6 +17,7 @@ import { withSession, type Session } from './sessionValues'
 import { defaults, Protection, useProtection } from './Protection'
 import { Refactor } from './Refactor'
 import { replaceFiles } from './history'
+import { useDraft, type Channel } from './drafts'
 import { useEditLease } from './EditLease'
 import type { Session as Access } from '../../storage/api'
 import './editor.css'
@@ -31,26 +32,34 @@ const narrow = () => window.matchMedia('(max-width: 760px)').matches
 
 const none: string[] = []
 
-function useAnalysis(files: Project['files'], common: Project['common'], environment: Environment, profiles: string[]) {
+function useAnalysis(files: Project['files'], common: Project['common'], environment: Environment, profiles: string[], baseline?: Project) {
   const [state, setState] = useState<{
     files: Project['files']; environment: Environment; profiles: string[]; result: Analysis; previous?: Diagram
   }>()
   useEffect(() => {
     let job: Worker | undefined
     let active = true
-    function accept(result: Analysis) {
+    function accept(result: Analysis, fallback?: Diagram) {
       if (!active) return
       setState(old => ({ files, environment, profiles, result, previous: result.diagram ??
-        (environment === old?.environment ? old.previous : undefined) }))
+        (environment === old?.environment ? old.previous : undefined) ?? fallback }))
     }
     const timer = window.setTimeout(() => {
       job = projectWorker()
-      job.onmessage = e => accept(e.data)
+      job.onmessage = ({ data }: MessageEvent<Analysis>) => {
+        accept(data)
+        // After reopening broken text there is no in-memory diagram. Show
+        // the disk baseline as a stale reference, never as the edit target.
+        if (data.diagram || !baseline || !active) return
+        job = projectWorker()
+        job.onmessage = e => accept(data, e.data.diagram)
+        job.postMessage({ files: baseline.files.filter(f => environment.fileIds.includes(f.id)), environment, profiles })
+      }
       job.onerror = () => accept({ failed: true })
       job.postMessage({ common, files: files.filter(f => environment.fileIds.includes(f.id)), environment, profiles })
     }, 120)
     return () => { active = false; window.clearTimeout(timer); job?.terminate() }
-  }, [files, common, environment, profiles])
+  }, [files, common, environment, profiles, baseline])
   if (state?.environment !== environment) return {}
   return { result: state.files === files && state.profiles === profiles ? state.result : undefined, diagram: state.previous }
 }
@@ -59,13 +68,13 @@ export default function ProjectView({ access, active, isDirty, ...props }: Props
   access: Access; active: boolean; isDirty: boolean
 }) {
   const lease = useEditLease(props.project, access, active, isDirty, props.t)
-  return <Editor key={lease.version} {...props} project={lease.project} readOnly={lease.readOnly} bar={lease.bar}/>
+  return <Editor key={lease.version} {...props} project={lease.project} readOnly={lease.readOnly} bar={lease.bar} channel={lease.channel}/>
 }
 
-function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar }: Props & {
-  readOnly: boolean; bar: ReactNode
+function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar, channel }: Props & {
+  readOnly: boolean; bar: (feedback: ReactNode) => ReactNode; channel?: Channel
 }) {
-  const [history, setHistory] = useState(() => start(project))
+  const [history, setHistory] = useState(() => start(channel?.working ?? project))
   const [group, setGroup] = useState<{ names: string[]; copy: boolean }>()
   const [adding, setAdding] = useState<{ position?: XYPosition }>()
   const [showHistory, setShowHistory] = useState(false)
@@ -102,7 +111,8 @@ function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar }: P
   const surface = useRef<HTMLDivElement>(null)
   const [notice, setNotice] = useState(false)
   const profiles = enabled[envId] ?? none
-  const { result, diagram } = useAnalysis(files, working.common, env, profiles)
+  const { result, diagram } = useAnalysis(files, working.common, env, profiles,
+    channel && channel.working !== project && draft === channel.working ? project : undefined)
   const choices = [...new Set([...(diagram?.graph.services.flatMap(s => s.profiles) ?? []), ...profiles])].sort()
   const inactive = new Set(diagram?.graph.services.filter(s => !s.enabled).map(s => s.name))
   const current = files.find(f => f.id === active)!
@@ -128,9 +138,11 @@ function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar }: P
   const settingsChanged = environments.some(({ id }) =>
     JSON.stringify(enabled[id] ?? []) !== JSON.stringify(project.restored?.enabled[id] ?? []) ||
     JSON.stringify(diagnostics.rules[id] ?? {}) !== JSON.stringify(project.restored?.rules[id] ?? {}))
-  const changed = (settingsChanged && !readOnly) || (project.restored ? session !== project.restored.session : !!Object.keys(session).length) ||
-    JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) || !!modified.length ||
+  const saved = useDraft(project, draft, channel, readOnly, t)
+  const sessionOnly = (settingsChanged && !readOnly) || (project.restored ? session !== project.restored.session : !!Object.keys(session).length) ||
+    JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) ||
     positions !== history.initial.positions
+  const changed = sessionOnly || (saved ? saved.local : !!modified.length)
   useEffect(() => {
     dirty(changed)
     if (!changed) return
@@ -310,7 +322,12 @@ function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar }: P
         {importer}<button aria-label={t.exportTitle} onClick={() => setShowExport(true)}>{t.exportTitle}</button>
       </div>
     </div>
-    {bar}
+    {bar(saved && (saved.message || sessionOnly || saved.omitted) ? <>
+      <span className={saved.warning ? 'warning' : undefined}>{saved.message}</span>
+      {saved.retry && <button onClick={saved.retry}>{t.retryDraft}</button>}
+      {saved.omitted && <span className="warning"> · {t.draftOmitted} <bdi>{saved.omitted}</bdi></span>}
+      {sessionOnly && <span className="warning">{saved.message && ' · '}{t.draftSession}</span>}
+    </> : null)}
     <div className="panes" data-mode={mode}>
       {sidebar && <nav className="file-tree">
         {add}
@@ -436,7 +453,7 @@ function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar }: P
       {stale && mode === 'code' && <span className="warning">{t.stale}</span>}
       {cursor?.fileId === active && !visibleMerged && !properties && !relations && <span aria-label={t.location}>{cursor.line}:{cursor.column}</span>}
       {!readOnly && <button aria-label={t.variables} onClick={() => setShowVariables(true)}><Braces size={15}/>{t.variables}</button>}
-      {project.mount && notice && !readOnly && <span>{t.temporaryEdit}</span>}
+      {project.mount && notice && !readOnly && <span>{t.noDiskSave}</span>}
       {project.mount ? <span>{[project.mount.rootName, project.mount.relativePath].filter(Boolean).join(' / ')}
         {' · '}{t.mountMode}: {t[project.mount.mode]}</span> : <span>{notice ? t.temporaryEdit : t.temporary}</span>}
     </div>

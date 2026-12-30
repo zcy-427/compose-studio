@@ -4,12 +4,12 @@
 
 ## 1. 接口约定
 
-已实现会话、实例偏好、工作目录列表、挂载项目发现与只读打开、编辑权协调。其余接口为设计基线。浏览器访问自己的 Studio 实例，前缀 `/api/v1`，JSON 使用 lowerCamelCase，时间使用 UTC。下文 `P` 代表 `/projects/{projectId}`。资源 ID 为 UUID；文件和环境用项目内键。方法列中的 `P/…` 均在项目前缀下展开。
+已实现会话、实例偏好、工作目录列表、挂载项目发现与只读打开、编辑权协调与源码草稿。其余接口为设计基线。浏览器访问自己的 Studio 实例，前缀 `/api/v1`，JSON 使用 lowerCamelCase，时间使用 UTC。下文 `P` 代表 `/projects/{projectId}`。资源 ID 为 UUID；文件和环境用项目内键。方法列中的 `P/…` 均在项目前缀下展开。
 
 - 同源会话使用 CSRF 防护，写请求提交当前令牌。统一密码只在建立访问会话时传入；本机或反向代理模式由部署配置决定。项目列表、文件、历史和备份均检查实例访问。禁止在请求日志记录正文、路径中的敏感值、密码和令牌。
 - 读取、更新返回 200，创建 201，无正文成功 204，异步受理 202 并返回任务 ID。列表为 `{items,nextCursor}`；以 cursor 续页，limit 默认 20、上限 100，按指定排序键及 ID 稳定分页。
 - 项目权限取决于当前入口、实际挂载和编辑权。请求只引用 rootId、项目入口和相对路径，不接受宿主机绝对路径。挂载项目由服务端解析目标；不能用提交的快照、文件名或项目别名扩大范围。
-- 修改已有项目时携带 `expectedRevision` 及当前编辑租约。用 `X-Edit-Lease` 传服务端签发的会话与标签页绑定凭据，服务端验证项目、入口、代次与时效。读取不要求编辑权。获取、续期、接管、释放按租约契约，不递增项目内容修订。
+- 修改已有项目时携带 `expectedRevision` 及当前编辑租约。用 `X-Edit-Lease` 传服务端签发的会话与标签页绑定凭据，服务端验证项目、入口、代次与时效。读取磁盘原文不要求编辑权，恢复实例草稿需要当前租约。获取、续期、接管、释放按租约契约，不递增项目内容修订。
 - 建议保留原始输入保护上限：一个配置集 50 份源文件，单份 1 MiB、原文合计 5 MiB，按 UTF-8 计。超限不截断，不把输入限制当作用户配额；不限制工作目录的项目总数。
 
 ## 2. 访问、目录和项目
@@ -41,7 +41,7 @@
 |---|---|---|
 | POST /roots/{rootId}/scans | 无正文 | 递归更新此根目录的文件名索引。返回 count（含候选目录）、incomplete（有未能遍历的子目录）。 |
 | GET /projects | 可选 rootId、q、cursor、limit | 按根目录名、根 ID、相对路径分页。q 按目录名或路径不区分大小写匹配。每项含 id、rootId、relativePath、name、mode、available、candidates、modifiedAt；候选文件名不代表已分配，不预读正文统计服务数。 |
-| POST P/open | rootId、relativePath、files | 按登记入口及文件名逐项复核，返回 id、rootId、relativePath、实际 mode 及请求顺序的 files（path、text）。RO 和 RW 均不授予编辑权。 |
+| POST P/open | rootId、relativePath、files | 按登记入口及文件名逐项复核，返回 id、rootId、relativePath、实际 mode 及请求顺序的 files（path、text、diskRevision）。RO 和 RW 均不授予编辑权。 |
 
 例如在开发目录打开 `team/dashboard`，只选择基础和开发覆盖：
 
@@ -77,6 +77,24 @@
 ```
 
 租约有效期 20 秒，工作台约每 4 秒续期或查询。无用户操作时轮询带 `X-Studio-Background: 1`，不延长密码访问的空闲期限。只有原会话主动结束或租约到期后，申请方才能用新的空闲代次重新申请，并重读所选文件。不同物理入口共用同一个项目 ID 时仍按各自权限处理。只读入口返回 403 READ_ONLY；占用返回 409 LEASE_BUSY；代次、会话、标签页、入口或凭证不匹配返回 409 LEASE_LOST。断连后停止编辑，保留本地副本。
+
+<a id="source-draft"></a>
+### 挂载项目源码草稿
+
+两项请求均携带 `X-Edit-Lease`。同一物理项目共用草稿，获准后先重读原件再恢复。只读查看始终显示原件。
+
+| 方法与路径 | 请求 | 返回与约束 |
+|---|---|---|
+| GET P/draft | 查询参数 rootId、relativePath、tabId、generation | revision 与 snapshot；无草稿时 snapshot 为 null。 |
+| PUT P/draft | claim（同续期请求体）、expectedRevision、snapshot | 返回 revision 和 omissions（含排除行的路径列表）。在租约事务中复查修订及磁盘基线；不写盘。 |
+
+snapshot.baseFiles 按打开顺序列出 path 和 diskRevision（原件字节的版本）；files 仅列变更文件。以开发文件第四行的端口字符串尚未闭合为例：
+
+```json
+{"baseFiles":[{"path":"compose.dev.yaml","diskRevision":"示例版本"}],"files":[{"path":"compose.dev.yaml","overlayFor":null,"lines":[0,1,2,"      - \"127.0.0.1:8081:80",4]}]}
+```
+
+按 LF 分行，保留 CR 和末尾空行。整数从 0 起引用同文件基线行；字符串限可确认安全的结构、端口、镜像等行；null 表示排除，恢复时插入 `# <omitted>`。新覆盖层用 overlayFor 指明环境，不允许引用原件行。files 为空即清除草稿。格式、路径、正文或引用不合法返回 400 INVALID_DRAFT；旧修订返回 409 REVISION_CONFLICT，基线不同返回 409 BASE_CHANGED。失败均保留旧草稿。下表描述后续保存所需扩展。
 
 ### 后续文件、草稿和写盘设计
 

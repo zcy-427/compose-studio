@@ -100,24 +100,28 @@ class ProjectController {
 
     @PostMapping("/projects/{id}/open")
     ResponseEntity<?> open(@PathVariable UUID id, @RequestBody Open request) {
-        var location = online(request.rootId());
-        if (location.isEmpty()) return unavailable();
+        try {
+            return ResponseEntity.ok(read(id, request));
+        } catch (IOException e) {
+            return unavailable();
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(new Problem("INVALID_REQUEST"));
+        }
+    }
+
+    Opened read(UUID id, Open request) throws IOException {
+        var location = online(request.rootId()).orElseThrow(IOException::new);
         var files = request.files();
         if (request.relativePath() == null || files == null || files.isEmpty() || files.size() > 50)
-            return ResponseEntity.badRequest().body(new Problem("INVALID_REQUEST"));
+            throw new IllegalArgumentException();
         var entry = db.sql("""
             SELECT physical_key, candidates FROM project_entries JOIN projects ON projects.id = project_id
              WHERE root_id = ? AND relative_path = ? AND project_id = ? AND present
             """).params(request.rootId(), request.relativePath(), id)
             .query((rs, n) -> new Entry(rs.getString(1), List.of((String[]) rs.getArray(2).getArray()))).optional();
         if (entry.isEmpty() || files.stream().anyMatch(f -> f == null || !entry.get().candidates().contains(f)))
-            return unavailable();
-        var source = location.get();
-        try {
-            var contents = MountedFiles.read(source.path(), request.relativePath(), entry.get().key(), files);
-            return ResponseEntity.ok(new Opened(id, request.rootId(), request.relativePath(), source.root().mode(), contents));
-        } catch (IOException e) {
-            return unavailable();
-        }
+            throw new IOException();
+        var contents = MountedFiles.read(location.path(), request.relativePath(), entry.get().key(), files);
+        return new Opened(id, request.rootId(), request.relativePath(), location.root().mode(), contents);
     }
 }

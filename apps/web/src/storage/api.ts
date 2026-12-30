@@ -17,7 +17,13 @@ export async function request<T>(path: string, method = 'GET', session?: Session
     body: JSON.stringify(data)
   }).catch(() => { throw 'offline' })
   if (response.status === 503) throw 'database'
-  if (response.status === 409) throw 'conflict'
+  if (response.status === 409) {
+    if (path.endsWith('/draft')) {
+      const { code } = await response.json()
+      if (code === 'REVISION_CONFLICT' || code === 'BASE_CHANGED') throw code
+    }
+    throw 'conflict'
+  }
   if (response.status === 401 || response.status === 403) throw 'denied'
   if (!response.ok) throw 'unknown'
   return response.status === 204 ? undefined as T : response.json()

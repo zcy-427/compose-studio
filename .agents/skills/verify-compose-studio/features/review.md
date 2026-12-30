@@ -14,11 +14,7 @@
 
 ## Driving it with Playwright
 
-运行 [editor](../SKILL.md#launch)，沿目标源码 `apps/web/tests/temporary.mjs` 的同名场景检查。
-
-1. `protectedChanges`：用环境分组里的 checkbox 开启保护。查 `28-protected`，点“放弃待应用变更”后，独立开发修改仍在。有依赖时按钮禁用；“应用变更”后无待确认差异。
-2. `sessionVariables`：从“选择变量文件”显式选择测试文件。导入 8080，手改 8081，重导入 8082；`29-variable-conflict` 须同时显示三值。未决时不能确认。检查转换预览；下载 .env.example 后只应有 DB_PASSWORD 和 PORT 两行空赋值。
-3. `problemFix`：导入基础、开发和生产三文件，点“问题 → 全量检查”，按级别筛错误。查 `30-port-preview` 的两处引用和 8080 → 8081 差异。确认后核对开发原文与修复样例，冲突消失；撤销后复现，生产覆盖未改变。跨环境点 api 的文件位置，检查 4:9。英文键盘路径另见 `31-narrow-location`。
+运行 [editor](../SKILL.md#launch)，在 [temporary.mjs](../../../../apps/web/tests/temporary.mjs) 查 protectedChanges（28）、sessionVariables（29）、problemFix（30）。对照独立修改是否保留、三方变量值是否可分辨、修复预览的两个来源及生产覆盖原文。英文键盘定位另见 31。
 
 ## Gotchas
 

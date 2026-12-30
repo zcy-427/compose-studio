@@ -176,3 +176,10 @@ test('PR metadata cannot replace either verification round', () => {
   assert.deepEqual(checks({ ...pr, statusCheckRollup: [...pr.statusCheckRollup, metadata] }, readyAt, run),
     { draft, ready })
 })
+
+test('PR headings, blank lines and template comments do not count as delivery evidence', () => {
+  assert.throws(() => validateBody(body.replace('编辑关系', '  '), 32), /改动/)
+  assert.throws(() => validateBody(body.replace('完整验收通过', '\n## 界面截图\n截图'), 32), /验证/)
+  assert.throws(() => validateBody(body.replace('编辑关系', '<!-- 待填 -->'), 32), /占位注释/)
+  validateBody(body.replaceAll('\n', '\r\n'), 32)
+})

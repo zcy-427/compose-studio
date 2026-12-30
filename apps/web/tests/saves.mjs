@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
-export async function exerciseSaves({ local, fixture, mark }) {
+export async function exerciseSaves({ local, fixture, mark, roots }) {
   mark('project save: baseline')
   fixture("mkdir /workspace/dev/shop && cd /workspace/dev/shop && " +
     "printf 'services:\n  web:\n    image: nginx:alpine\n    ports:\n      - \"127.0.0.1:8080:80\"\n    depends_on:\n      - api\n  api:\n    image: nginx:alpine\n' > compose.yaml && " +
@@ -133,16 +133,157 @@ export async function exerciseSaves({ local, fixture, mark }) {
   assert.equal(new Set(requests.map(r => r.requestId)).size, requests.length)
 
   mark('project save: external change after draft')
+  let lastDraft
+  page.on('request', r => {
+    if (r.method() === 'PUT' && r.url().endsWith('/draft')) lastDraft = r.postDataJSON()
+  })
   await replace('8083:80','- "127.0.0.1:8084:80"')
   await page.locator('.file-list i').waitFor()
   await page.route('**/saves', route => {
-    fixture("printf '# external\n' >> /workspace/dev/shop/compose.dev.yaml")
+    fixture("printf 'services:\n  api:\n    ports:\n      - \"127.0.0.1:9090:80\"\n    restart: always\n' > /workspace/dev/shop/compose.dev.yaml")
     return route.continue()
   }, {times:1})
-  await save()
+  const [attempt] = await Promise.all([page.waitForRequest('**/saves'),save()])
   await status('Not written. Files or revision changed.')
-  expected[1] += '# external\n'
+  expected[1] = expected[1].replace('8083','9090') + '    restart: always\n'
   assert.deepEqual(disk(),expected)
+  await conflicts({page, fixture, roots, mark, lastDraft, attempt, disk, expected, replace, save, status, button})
   await page.close()
   console.log('Project save, full target set, safety gates, late edits and disk readback OK')
+}
+
+async function conflicts({page, fixture, roots, mark, lastDraft, attempt, disk, expected, replace, save, status, button}) {
+  const sent = await attempt.allHeaders()
+  const headers = {'X-Edit-Lease':sent['x-edit-lease'],'X-CSRF-TOKEN':sent['x-csrf-token']}
+  const original = attempt.postDataJSON()
+  const { claim, expectedRevision } = original
+  const send = async (patch, code, http = 409) => {
+    const result = await page.request.post(attempt.url(), {headers,
+      data:{...original, requestId:randomUUID(), confirmations:[{}], confirmedRiskIds:[randomUUID()], ...patch}})
+    assert.equal(result.status(),http)
+    assert.equal((await result.json()).code,code)
+  }
+  const refuseDraft = async (snapshot, code) => {
+    const response = await page.request.put(attempt.url().replace(/saves$/,'draft'), {
+      headers, data:{claim, expectedRevision, snapshot}
+    })
+    assert.equal(response.status(),409)
+    assert.equal((await response.json()).code,code)
+  }
+  mark('conflicts: entry, target and revision fences')
+  await send({claim:{...claim,entry:{...claim.entry,rootId:roots[2].id}}},'READ_ONLY',403)
+  await send({claim:{...claim,entry:{...claim.entry,relativePath:'unavailable'}}},'ENTRY_UNAVAILABLE')
+  await send({claim:{...claim,generation:claim.generation-1}},'LEASE_LOST')
+  await send({expectedRevision:expectedRevision-1},'REVISION_CONFLICT')
+  await send({baseFiles:[{...original.baseFiles[0],path:'../other.yaml'}]},'OUTSIDE_PROJECT')
+  await send({},'DISK_CONFLICT')
+  await page.locator('.lease-bar').getByText(/compose.dev.yaml/).waitFor()
+  const dialog = page.getByRole('dialog')
+  const compare = async () => {
+    const [response] = await Promise.all([
+      page.waitForResponse('**/draft/comparisons'),button('Compare files').click()
+    ])
+    assert.equal(response.status(),200)
+    await dialog.locator('pre').first().waitFor()
+    return response.json()
+  }
+  const apply = button('Apply choices and save project')
+  const cancel = () => button('Cancel').click()
+  const first = await compare()
+  assert.ok(await apply.isDisabled())
+  const texts = await dialog.locator('pre').allTextContents()
+  assert.ok(texts[0].includes('8083:80') && texts[1].includes('8084:80') && texts[2].includes('9090:80'))
+  const baseFiles = first.files.map(({path,diskRevision}) => ({path,diskRevision}))
+  await refuseDraft({...lastDraft.snapshot,baseFiles},'BASE_CHANGED')
+  await send({baseFiles:original.baseFiles.map(f => ({...f,...baseFiles.find(b => b.path===f.path)}))},'BASE_CHANGED')
+  await button('Keep working copy').click()
+  await cancel()
+  await page.locator('.view-line').filter({hasText:'8084:80'}).waitFor()
+  const [retry] = await Promise.all([page.waitForResponse('**/draft'),save()])
+  assert.equal(retry.status(),409)
+  assert.deepEqual(disk(),expected)
+
+  mark('conflicts: edited again during comparison')
+  await compare()
+  await button('Keep working copy').click()
+  fixture("printf '    mem_limit: 128m\n' >> /workspace/dev/shop/compose.dev.yaml")
+  expected[1] += '    mem_limit: 128m\n'
+  const [stale] = await Promise.all([page.waitForResponse('**/draft'),apply.click()])
+  assert.equal(stale.status(),409)
+  await dialog.getByRole('alert').waitFor()
+  await cancel()
+  assert.deepEqual(disk(),expected)
+
+  mark('conflicts: explicit merge, fresh batch and readback')
+  await compare()
+  await button('Merge manually').click()
+  const combined = expected[1].replace('9090','8084')
+  await dialog.getByLabel('Merged source').fill(combined)
+  if (process.env.STUDIO_TEST_SCREENSHOTS)
+    await page.screenshot({path:join(process.env.STUDIO_TEST_SCREENSHOTS,'4-compare.png')})
+  const [fresh] = await Promise.all([page.waitForResponse('**/saves'),apply.click()])
+  assert.equal(fresh.status(),200)
+  assert.notEqual((await fresh.json()).requestId,original.requestId)
+  await status('Disk updated')
+  expected[1] = combined
+  assert.deepEqual(disk(),expected)
+
+  mark('conflicts: read-only file and new target collision')
+  fixture('cd /workspace/dev/shop && chmod 0444 compose.dev.yaml && cp compose.yaml extra.yaml')
+  await replace('8084:80','- "127.0.0.1:8085:80"')
+  await page.locator('.file-list i').waitFor()
+  const [blocked] = await Promise.all([page.waitForResponse('**/saves'),save()])
+  const problem = await blocked.json()
+  assert.equal(problem.code,'READ_ONLY')
+  assert.equal(problem.path,'compose.dev.yaml')
+  await status('Not written. File or entry is read only.')
+  assert.deepEqual(disk(),expected)
+  fixture('chmod 0644 /workspace/dev/shop/compose.dev.yaml')
+  const draft = await page.request.put(attempt.url().replace(/saves$/,'draft'), {
+    headers, data:{claim,expectedRevision:blocked.request().postDataJSON().expectedRevision,
+      snapshot:{baseFiles:baseFiles.map(f => f.path === problem.path ?
+        {path:f.path,diskRevision:blocked.request().postDataJSON().baseFiles[0].diskRevision} : f), files:[{path:'extra.yaml',overlayFor:'dev',lines:['services: {}']}]}}
+  })
+  assert.equal(draft.status(),409)
+  assert.equal((await draft.json()).code,'TARGET_EXISTS')
+  assert.equal(fixture('cat /workspace/dev/shop/extra.yaml'),expected[0])
+
+  mark('conflicts: deletion, cancellation and exclusive recreation')
+  fixture('cd /workspace/dev/shop && mv compose.dev.yaml .previous')
+  await save()
+  await status('Not written. File deleted on disk.')
+  await compare()
+  await dialog.getByText('File deleted',{exact:true}).waitFor()
+  await button('Keep deletion').click()
+  await cancel()
+  fixture('test ! -e /workspace/dev/shop/compose.dev.yaml')
+  await compare()
+  await button('Recreate file').click()
+  const [restored] = await Promise.all([page.waitForResponse('**/saves'),apply.click()])
+  assert.equal(restored.status(),200)
+  await status('Disk updated')
+  expected[1] = expected[1].replace('8084','8085')
+  assert.deepEqual(disk(),expected)
+
+  mark('conflicts: omitted source and former holder')
+  await replace('8085:80','- "127.0.0.1:8086:80" # session-only')
+  await page.locator('.file-list i').waitFor()
+  await save()
+  await status('Cannot write safely. Review the originals or export your changes.')
+  assert.deepEqual(disk(),expected)
+  page.once('dialog',d=>d.accept())
+  await button('End editing').click()
+  await button('Start editing').waitFor()
+  page.once('dialog',d=>d.accept())
+  await button('Start editing').click()
+  await button('End editing').waitFor()
+  await send({},'LEASE_LOST')
+  fixture('cd /workspace/dev && mv shop .detached-shop')
+  try {
+    await send({},'ENTRY_UNAVAILABLE')
+  } finally {
+    fixture('cd /workspace/dev && mv .detached-shop shop')
+  }
+  assert.deepEqual(disk(),expected)
+  console.log('Conflict review, revision fences, exclusive restore and merged disk readback OK')
 }

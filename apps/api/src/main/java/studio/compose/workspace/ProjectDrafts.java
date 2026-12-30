@@ -18,7 +18,7 @@ class ProjectDrafts {
     record Scope(List<String> paths, Boolean guarded) {}
     record Snapshot(List<Base> baseFiles, List<Change> files, List<Scope> scopes) {}
     record Draft(long revision, Snapshot snapshot) {}
-    record Update(Claim claim, Long expectedRevision, Snapshot snapshot) {}
+    record Update(Claim claim, Long expectedRevision, Snapshot snapshot, SaveConflicts.Resolution resolution) {}
     record Receipt(long revision, List<String> omissions) {}
 
     private final JdbcClient db;
@@ -45,15 +45,35 @@ class ProjectDrafts {
             }).single();
     }
 
-    Receipt save(UUID id, Update update) {
+    Draft open(UUID id, Claim claim, List<Base> files, SaveConflicts guard) {
+        var draft = load(id);
+        require(files != null && !files.isEmpty() && files.size() <= 50 && !files.contains(null));
+        var entry = claim.entry();
+        var paths = files.stream().map(Base::path).toList();
+        try {
+            var actual = projects.read(id, new ProjectController.Open(entry.rootId(), entry.relativePath(), paths));
+            if (!files.equals(actual.files().stream().map(f -> new Base(f.path(), f.diskRevision())).toList()))
+                throw new Rejected(409, "BASE_CHANGED");
+        } catch (IOException e) {
+            throw new Rejected(409, "ENTRY_UNAVAILABLE");
+        }
+        var previous = draft.snapshot() == null ? null : draft.snapshot().baseFiles();
+        guard.opened(previous != null && paths.equals(previous.stream().map(Base::path).toList()) ? previous : files);
+        return draft;
+    }
+
+    SaveConflicts.Comparison compare(UUID id, SaveConflicts.Inspect request, SaveConflicts guard) {
+        return guard.compare(id, request, load(id), projects);
+    }
+
+    Receipt save(UUID id, Update update, SaveConflicts guard) {
         var old = load(id);
         if (!Objects.equals(update.expectedRevision(), old.revision()))
             throw new Rejected(409, "REVISION_CONFLICT");
         var next = update.snapshot();
         require(next != null && next.files() != null && next.files().size() <= 50 && next.baseFiles() != null
                 && !next.baseFiles().isEmpty() && next.baseFiles().size() <= 50 && !next.baseFiles().contains(null));
-        if (old.snapshot() != null && !old.snapshot().baseFiles().equals(next.baseFiles()))
-            throw new Rejected(409, "BASE_CHANGED");
+        guard.authorize(old, next, update.resolution());
         var entry = update.claim().entry();
         var paths = next.baseFiles().stream().map(Base::path).toList();
         if (next.scopes() != null) {
@@ -70,13 +90,24 @@ class ProjectDrafts {
         Map<String, String> originals = new HashMap<>();
         try {
             var request = new ProjectController.Open(entry.rootId(), entry.relativePath(), paths);
-            for (var source : projects.read(id, request).files()) {
-                if (!next.baseFiles().contains(new Base(source.path(), source.diskRevision())))
-                    throw new Rejected(409, "BASE_CHANGED");
-                originals.put(source.path(), source.text());
-            }
+            projects.access(id, request, guard.paths(), (dir, mode) -> {
+                for (var source : MountedFiles.read(dir, paths, true)) {
+                    if (!next.baseFiles().contains(new Base(source.path(), source.diskRevision())))
+                        throw new SaveConflicts.Blocked(source.text() == null ? "FILE_DELETED" : "BASE_CHANGED", source.path());
+                    originals.put(source.path(), source.text() == null ? "" : source.text());
+                }
+                for (var change : next.files()) {
+                    require(change != null && change.path() != null);
+                    if (!originals.containsKey(change.path())) {
+                        if (!change.path().matches("(?i)[a-z0-9][a-z0-9_.-]{0,240}\\.ya?ml") || PRIVATE.matcher(change.path()).find())
+                            throw new Rejected(409, "OUTSIDE_PROJECT");
+                        MountedFiles.requireAbsent(dir, change.path());
+                    }
+                }
+                return null;
+            });
         } catch (IOException e) {
-            throw new Rejected(409, "BASE_CHANGED");
+            throw new Rejected(409, "TARGET_UNAVAILABLE");
         }
 
         var seen = new HashSet<String>();
@@ -98,6 +129,7 @@ class ProjectDrafts {
             } else require(file.overlayFor() == null);
             total += check(file, original == null ? new String[0] : original.split("\n", -1), omissions);
         }
+        require(next.baseFiles().stream().noneMatch(b -> b.diskRevision() == null && originals.containsKey(b.path())));
         for (var text : originals.values()) total += text.getBytes(StandardCharsets.UTF_8).length;
         require(total <= 5 * 1024 * 1024 && originals.size() + seen.size() <= 50);
         if (seen.isEmpty()) {
@@ -113,6 +145,7 @@ class ProjectDrafts {
             }
         }
         db.sql("UPDATE projects SET revision = revision + 1 WHERE id = ?").param(id).update();
+        guard.pin(next.baseFiles());
         return new Receipt(old.revision() + 1, omissions);
     }
 

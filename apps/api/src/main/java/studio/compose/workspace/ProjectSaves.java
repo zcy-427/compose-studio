@@ -50,12 +50,12 @@ class ProjectSaves {
         var paths = snapshot.baseFiles().stream().map(Base::path).toList();
         var open = new ProjectController.Open(entry.rootId(), entry.relativePath(), paths);
         try {
-            return projects.access(id, open, (dir, mode) -> {
+            return projects.access(id, open, Set.copyOf(paths), (dir, mode) -> {
                 if (mode != RootController.Mode.RW) throw new Rejected(403, "READ_ONLY");
                 var before = new LinkedHashMap<String, Source>();
-                for (var file : MountedFiles.read(dir, paths)) {
+                for (var file : MountedFiles.read(dir, paths, true)) {
                     if (!snapshot.baseFiles().contains(new Base(file.path(), file.diskRevision())))
-                        throw new Rejected(409, "BASE_CHANGED");
+                        throw new SaveConflicts.Blocked(file.text() == null ? "FILE_DELETED" : "DISK_CONFLICT", file.path());
                     before.put(file.path(), file);
                 }
                 var after = new LinkedHashMap<>(before);
@@ -71,11 +71,15 @@ class ProjectSaves {
                 if (!request.confirmations().isEmpty()) throw new Rejected(409, "PROTECTION_PENDING");
                 if (!request.risks().isEmpty() || !request.confirmedRiskIds().isEmpty())
                     throw new Rejected(409, "RISK_CONFIRMATION_REQUIRED");
-                originals.forEach(ProjectDrafts::checkRecovery);
+                for (var original : originals) {
+                    if (original.text() == null) continue;
+                    try { ProjectDrafts.checkRecovery(original); }
+                    catch (Rejected ex) { throw new SaveConflicts.Blocked("UNSAFE_SOURCE", original.path()); }
+                }
                 var batch = new FileBatch(dir, originals);
                 var results = updates.stream().map(f -> new Result(targets.get(f.path()).fileId(),
                         f.path(), "WRITTEN", f.diskRevision())).toList();
-                if (!MountedFiles.read(dir, paths).equals(List.copyOf(before.values())))
+                if (!MountedFiles.read(dir, paths, true).equals(List.copyOf(before.values())))
                     throw new Rejected(409, "BASE_CHANGED");
                 var planned = results.stream().map(r -> new Target(r.fileId(), r.path(), r.diskRevision())).toList();
                 journal.prepare(id, request, mapper.writeValueAsString(originals), mapper.writeValueAsString(planned));
@@ -106,6 +110,8 @@ class ProjectSaves {
         var result = new LinkedHashMap<String, Target>();
         var ids = new HashSet<String>();
         for (var target : requested) {
+            if (target != null && (target.path() == null || target.path().contains("/") || target.path().contains("\\")
+                    || target.path().startsWith("."))) throw new Rejected(409, "OUTSIDE_PROJECT");
             if (target == null || target.fileId() == null || !target.fileId().matches("f[0-9]{1,9}")
                     || !ids.add(target.fileId()) || result.put(target.path(), target) != null
                     || !snapshot.baseFiles().contains(new Base(target.path(), target.diskRevision())))
@@ -118,10 +124,10 @@ class ProjectSaves {
     }
 
     private static Source reconstruct(Source original, Change change) {
-        var lines = original.text().split("\n", -1);
+        var lines = original.text() == null ? new String[]{""} : original.text().split("\n", -1);
         var output = new StringJoiner("\n");
         for (var line : change.lines()) {
-            if (line == null) throw new Rejected(409, "UNSAFE_SOURCE");
+            if (line == null) throw new SaveConflicts.Blocked("UNSAFE_SOURCE", change.path());
             output.add(line instanceof Integer index ? lines[index] : (String) line);
         }
         String text = output.toString();

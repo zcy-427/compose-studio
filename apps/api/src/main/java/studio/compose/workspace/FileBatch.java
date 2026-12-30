@@ -20,12 +20,18 @@ final class FileBatch {
     FileBatch(SecureDirectoryStream<Path> dir, List<Source> originals) throws IOException {
         this.dir = dir;
         for (var file : originals) {
+            if (file.text() == null) {
+                MountedFiles.requireAbsent(dir, file.path());
+                continue;
+            }
             var leaf = Path.of(file.path());
             var attr = attributes(leaf).readAttributes();
             if (!attr.isRegularFile()) throw new IOException();
             // Check the file itself, not just permission to rename in its parent.
             try (var ignored = dir.newByteChannel(leaf, Set.of(WRITE, NOFOLLOW_LINKS))) {
                 attributes.put(file.path(), attr);
+            } catch (AccessDeniedException e) {
+                throw new SaveConflicts.Blocked("READ_ONLY", file.path());
             }
         }
     }
@@ -71,9 +77,26 @@ final class FileBatch {
     void write(Map<String, Source> before, List<Source> after, Runnable requireLease) throws IOException {
         for (var file : after) {
             requireLease.run();
-            replace(before.get(file.path()), file);
-            written.add(file);
+            if (before.get(file.path()).text() == null) create(file);
+            else {
+                replace(before.get(file.path()), file);
+                written.add(file);
+            }
             requireCurrent(file);
+        }
+    }
+
+    // Only an explicit restore decision can introduce a missing baseline.
+    // Never rename over a file that reappeared after the comparison.
+    private void create(Source file) throws IOException {
+        var leaf = Path.of(file.path());
+        var privateFile = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
+        try (var channel = dir.newByteChannel(leaf, Set.of(CREATE_NEW, WRITE, NOFOLLOW_LINKS), privateFile)) {
+            written.add(file);
+            attributes.put(file.path(), attributes(leaf).readAttributes());
+            var bytes = ByteBuffer.wrap(file.text().getBytes(UTF_8));
+            while (bytes.hasRemaining()) channel.write(bytes);
+            ((FileChannel) channel).force(true);
         }
     }
 
@@ -82,6 +105,17 @@ final class FileBatch {
         for (var file : written.reversed()) {
             try {
                 var original = before.get(file.path());
+                if (original.text() == null) {
+                    requireCurrent(file);
+                    var leaf = Path.of(file.path());
+                    var created = attributes.get(file.path());
+                    if (created == null || !created.fileKey().equals(attributes(leaf).readAttributes().fileKey()))
+                        throw new IOException();
+                    dir.deleteFile(leaf);
+                    try { MountedFiles.requireAbsent(dir, file.path()); }
+                    catch (SaveConflicts.Blocked conflict) { restored = false; }
+                    continue;
+                }
                 replace(file, original);
                 requireCurrent(original);
             } catch (IOException e) {

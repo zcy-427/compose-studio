@@ -222,6 +222,20 @@ body:has(main.studio) header .wrap { height: 54px; width: calc(100% - 40px) }
 .var-table .panel-row { gap: 6px }
 .var-table thead th { position: sticky; top: 0; background: var(--bg) }
 .studio-panel:has(.var-table) { width: min(850px, 96vw) }
+.studio-panel:has(.source-compare) { width: min(1130px, 96vw) }
+.source-compare { display: grid; gap: 14px; min-width: 0 }
+.source-compare .versions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px }
+.source-compare .versions > div { display: grid; grid-template-rows: auto 1fr; gap: 6px; min-width: 0 }
+.source-compare .versions span { color: var(--secondary); font-size: 14px }
+.source-compare .versions pre { font: 14px/1.6 Consolas, monospace }
+.source-compare mark { color: var(--accent); background: transparent; font-weight: 700 }
+.source-compare mark:empty { border-left: 2px solid var(--warn) }
+.source-compare textarea { resize: vertical; width: 100%; font: 14px/1.55 monospace; color: inherit;
+  padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px }
+@media (max-width: 760px) {
+  .source-compare .versions { grid-template-columns: minmax(0,1fr) }
+  .source-compare .versions pre { max-height: 21vh }
+}
 
 .editor-status > button:first-child { margin-right: 0; color: var(--accent) }
 .editor-status > button.warning:first-child { color: var(--warn) }

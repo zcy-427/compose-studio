@@ -107,16 +107,20 @@ export function useEditLease(initial: Project, session: Session, active: boolean
             if (!current()) return
             const endpoint = 'projects/' + id + '/draft'
             const claim = { entry, tabId, generation: proof.generation }
-            const params = new URLSearchParams({ ...entry, tabId, generation: String(proof.generation) })
             const headers = { lease: proof.lease }
-            const saved = await request<StoredDraft>(endpoint + '?' + params, 'GET', undefined, undefined, headers)
+            const saved = await request<StoredDraft>(endpoint + '/open', 'POST', session,
+              { claim, baseFiles: fresh.baseFiles }, headers)
             if (!current()) return
             const restored = recover(fresh, saved.snapshot)
             let expectedRevision = saved.revision
-            const save: Channel['save'] = async snapshot => {
+            const compare: Channel['compare'] = async baseFiles => {
+              if (disposed || held !== proof || Date.now() >= deadline) throw Error()
+              return request(endpoint + '/comparisons', 'POST', session, { claim, expectedRevision, baseFiles }, headers)
+            }
+            const save: Channel['save'] = async (snapshot, resolution) => {
               if (disposed || held !== proof || Date.now() >= deadline) throw Error()
               const result = await request<Receipt>(endpoint, 'PUT', session,
-                { claim, expectedRevision, snapshot }, headers)
+                { claim, expectedRevision, snapshot, resolution }, headers)
               if (held !== proof || disposed) throw Error()
               expectedRevision = result.revision
               return result
@@ -140,7 +144,8 @@ export function useEditLease(initial: Project, session: Session, active: boolean
             if (!current()) return
             status = next
             lost = false
-            setLoaded({ project: fresh, version: proof.generation, channel: { ...restored, save, write } })
+            setLoaded({ project: fresh, version: proof.generation,
+              channel: { ...restored, save, write, compare, previous: saved.snapshot } })
           }
         } else {
           const next = held ? await renew(held) : await request<Status>(path + query, 'GET', undefined, undefined, { background })

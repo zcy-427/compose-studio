@@ -69,6 +69,9 @@ export function SourceEditor(props: Props) {
   }, [])
 
   const { file, dark, jump } = props
+  useLayoutEffect(() => {
+    instance.current?.updateOptions({ readOnly: props.readOnly, domReadOnly: props.readOnly })
+  }, [props.readOnly])
   useLayoutEffect(() => { editor.setTheme(dark ? 'vs-dark' : 'vs') }, [dark])
   useLayoutEffect(() => {
     if (props.focus) instance.current?.focus()
@@ -81,7 +84,7 @@ export function SourceEditor(props: Props) {
       const model = editor.createModel(text, 'yaml')
       const current: Document = { model, text, lines: lineStarts(text) }
       model.onDidChangeContent(({ changes, isFlush }) => {
-        if (isFlush || !changes.length) return
+        if (latest.current.readOnly || isFlush || !changes.length) return
         let before: Range, after: Range
         const starts = current.lines
         for (const { range, text } of changes) {

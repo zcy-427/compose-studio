@@ -17,11 +17,13 @@ import { withSession, type Session } from './sessionValues'
 import { defaults, Protection, useProtection } from './Protection'
 import { Refactor } from './Refactor'
 import { replaceFiles } from './history'
+import { useEditLease } from './EditLease'
+import type { Session as Access } from '../../storage/api'
 import './editor.css'
 
 type Props = {
   project: Project; dark: boolean; t: Copy; dirty: (value: boolean) => void
-  heading: ReactNode; importer: ReactNode
+  heading: (editing: boolean) => ReactNode; importer: ReactNode
 }
 const modes = { canvas: Workflow, split: Columns2, code: CodeXml }
 type Mode = keyof typeof modes
@@ -53,8 +55,16 @@ function useAnalysis(files: Project['files'], common: Project['common'], environ
   return { result: state.files === files && state.profiles === profiles ? state.result : undefined, diagram: state.previous }
 }
 
-export default function ProjectView({ project, dark, t, dirty, heading, importer }: Props) {
-  const readOnly = !!project.mount
+export default function ProjectView({ access, active, isDirty, ...props }: Props & {
+  access: Access; active: boolean; isDirty: boolean
+}) {
+  const lease = useEditLease(props.project, access, active, isDirty, props.t)
+  return <Editor key={lease.version} {...props} project={lease.project} readOnly={lease.readOnly} bar={lease.bar}/>
+}
+
+function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar }: Props & {
+  readOnly: boolean; bar: ReactNode
+}) {
   const [history, setHistory] = useState(() => start(project))
   const [group, setGroup] = useState<{ names: string[]; copy: boolean }>()
   const [adding, setAdding] = useState<{ position?: XYPosition }>()
@@ -118,9 +128,9 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   const settingsChanged = environments.some(({ id }) =>
     JSON.stringify(enabled[id] ?? []) !== JSON.stringify(project.restored?.enabled[id] ?? []) ||
     JSON.stringify(diagnostics.rules[id] ?? {}) !== JSON.stringify(project.restored?.rules[id] ?? {}))
-  const changed = !readOnly && (settingsChanged || (project.restored ? session !== project.restored.session : !!Object.keys(session).length) ||
+  const changed = (settingsChanged && !readOnly) || (project.restored ? session !== project.restored.session : !!Object.keys(session).length) ||
     JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) || !!modified.length ||
-    positions !== history.initial.positions)
+    positions !== history.initial.positions
   useEffect(() => {
     dirty(changed)
     if (!changed) return
@@ -192,7 +202,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
   }
 
   function travel(index: number, locateStep = false) {
-    if (index < 0 || index > history.steps.length) return
+    if (readOnly || index < 0 || index > history.steps.length) return
     const undo = index < history.index
     const steps = history.steps.slice(Math.min(index, history.index), Math.max(index, history.index))
     const affected = new Set(steps.flatMap(s => [s.env, ...s.affected]))
@@ -209,11 +219,11 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     if (step.kind === 'moveNode') setMode('split')
   }
 
-  const relations = tab === 'relations' && result?.diagram
+  const relations = !readOnly && tab === 'relations' && result?.diagram
   const missing = result?.diagram?.warnings.filter(w => w.code === 'INACTIVE_DEPENDENCY' || w.code === 'MISSING_SERVICE')
   const cycle = result?.diagram?.warnings.find(w => w.code === 'DEPENDENCY_CYCLE')
   const visibleMerged = tab === 'merged' && !!result?.rows
-  const properties = tab === 'properties' && service
+  const properties = !readOnly && tab === 'properties' && service
   return <div className="editor" tabIndex={-1} ref={surface}
     onKeyDownCapture={e => {
       if (adding || (e.target as Element).closest('dialog')) return
@@ -241,7 +251,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       }
     }}>
     <div className="editor-bar">
-      <div className="project-name">{heading}</div>
+      <div className="project-name">{heading(!!project.mount && !readOnly)}</div>
       <button className="toggle-files" aria-expanded={sidebar} title={sidebar ? t.hideFiles : t.showFiles}
         aria-label={sidebar ? t.hideFiles : t.showFiles} onClick={() => setSidebar(!sidebar)}>
         {sidebar ? <PanelLeftClose size={18}/> : <PanelLeftOpen size={18}/>}
@@ -300,6 +310,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         {importer}<button aria-label={t.exportTitle} onClick={() => setShowExport(true)}>{t.exportTitle}</button>
       </div>
     </div>
+    {bar}
     <div className="panes" data-mode={mode}>
       {sidebar && <nav className="file-tree">
         {add}
@@ -365,7 +376,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
     {showExport && <ExportPanel t={t} project={named} env={envId} enabled={enabled} blocked={protection.blocked}
       policies={protection.policies} rules={diagnostics.rules} anchors={anchors} positions={positions}
       close={() => setShowExport(false)} review={() => { setShowExport(false); setShowProtection(true) }}/>}
-    {showProblems && <Problems t={t} state={diagnostics} env={envId} project={named}
+    {showProblems && <Problems readOnly={readOnly} t={t} state={diagnostics} env={envId} project={named}
       close={() => setShowProblems(false)} locate={(id, ref) => {
         setShowProblems(false)
         setEnvId(id)
@@ -376,18 +387,18 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         setHistory(h => applyProperty(h, id, candidate.range, candidate))
         source(candidate.file.id, candidate.range)
       }}/>}
-    {showVariables && <Variables t={t} env={env.id} session={session} update={setSession} project={named}
+    {!readOnly && showVariables && <Variables t={t} env={env.id} session={session} update={setSession} project={named}
       locate={ref => { setShowVariables(false); source(ref.fileId, ref) }} close={() => setShowVariables(false)}
       edit={next => setHistory(h => replaceFiles(h, env.id, next, t.variables, undefined, 'variables'))}/>}
-    {showProtection && <Protection state={protection} t={t} close={() => setShowProtection(false)}
+    {showProtection && <Protection readOnly={readOnly} state={protection} t={t} close={() => setShowProtection(false)}
       discard={next => setHistory(h => replaceFiles(h, env.id, next, t.discardChanges, undefined, 'discardChanges'))}/>}
-    {group && result?.diagram && <Refactor project={named} env={env} initial={group} t={t} diagram={result.diagram}
+    {!readOnly && group && result?.diagram && <Refactor project={named} env={env} initial={group} t={t} diagram={result.diagram}
       close={() => setGroup(undefined)} apply={(plan, renamed) => {
         setHistory(h => replaceFiles(h, env.id, plan.files, t.refactor, renamed))
         setGroup(undefined)
         source(plan.files.find(f => plan.changed.includes(f.path))!.id)
       }}/>}
-    {adding && <AddService t={t} env={env} project={named} names={result?.services ?? []}
+    {!readOnly && adding && <AddService t={t} env={env} project={named} names={result?.services ?? []}
       cancel={() => setAdding(undefined)} create={(name, candidate) => {
         const before = { fileId: active, start: cursor?.fileId === active ? cursor.offset : 0, end: cursor?.fileId === active ? cursor.offset : 0 }
         setHistory(h => applyProperty(h, env.id, before, candidate, { name, position: adding.position }))
@@ -396,7 +407,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
         if (adding.position && mode === 'canvas') setMode('canvas')
         else if (!narrow() && !adding.position) setMode('split')
       }}/>}
-    {showHistory && <div className="history" role="region" aria-label={t.history}>
+    {!readOnly && showHistory && <div className="history" role="region" aria-label={t.history}>
       <button aria-current={history.index === 0} onClick={() => travel(0)}>0 · {t.initial}</button>
       {history.steps.map((step, i) => <button key={i} aria-current={history.index === i + 1}
         onClick={() => travel(i + 1, true)}>
@@ -425,6 +436,7 @@ export default function ProjectView({ project, dark, t, dirty, heading, importer
       {stale && mode === 'code' && <span className="warning">{t.stale}</span>}
       {cursor?.fileId === active && !visibleMerged && !properties && !relations && <span aria-label={t.location}>{cursor.line}:{cursor.column}</span>}
       {!readOnly && <button aria-label={t.variables} onClick={() => setShowVariables(true)}><Braces size={15}/>{t.variables}</button>}
+      {project.mount && notice && !readOnly && <span>{t.temporaryEdit}</span>}
       {project.mount ? <span>{[project.mount.rootName, project.mount.relativePath].filter(Boolean).join(' / ')}
         {' · '}{t.mountMode}: {t[project.mount.mode]}</span> : <span>{notice ? t.temporaryEdit : t.temporary}</span>}
     </div>

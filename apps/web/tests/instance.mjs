@@ -9,6 +9,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { exerciseLeases } from './leases.mjs'
 import { seed, mounted } from './mounted.mjs'
 import { narrowExample, temporary } from './temporary.mjs'
 import { diagnostics, verifyInputs } from './preflight.mjs'
@@ -61,7 +62,8 @@ function configure(mode, withRoots, port) {
   writeFileSync(join(dir, 'access'), mode === 'password' ? password : proxy)
   writeFileSync(join(dir, 'roots'), JSON.stringify(withRoots ? [
     {key:'dev', name:'开发', mode:'RW'}, {key:'prod', name:'生产', mode:'RO'},
-    {key:'limited', name:'Limited', mode:'RW'}, {key:'missing', name:'Offline', mode:'RO'}
+    {key:'limited', name:'Limited', mode:'RW'}, {key:'missing', name:'Offline', mode:'RO'},
+    {key:'mirror', name:'Mirror', mode:'RW'}
   ] : []))
   writeFileSync(join(dir, 'nginx.conf'), `events {}
 http {
@@ -93,6 +95,7 @@ ${build ? '    image: ' + image : ''}
         read_only: true
       - fixtures:/workspace/dev
       - fixtures:/workspace/limited:ro
+      - fixtures:/workspace/mirror
 ${mode === 'password' ? '' : '    tmpfs: [/workspace/prod:mode=1777]'}
 ${mode === 'proxy' ? `  gateway:
     image: nginx:1.27-alpine
@@ -257,12 +260,14 @@ try {
   await other.getByRole('button',{name:'Expand preferences'}).waitFor()
   const roots = (await json(other,'roots')).items
   assert.deepEqual(roots.map(r=>[r.name,r.mode,r.available]),[
-    ['开发','RW',true],['生产','RO',true],['Limited','RO',true],['Offline','RO',false]
+    ['开发','RW',true],['生产','RO',true],['Limited','RO',true],['Offline','RO',false],['Mirror','RW',true]
   ])
   for (const root of roots) assert.deepEqual(Object.keys(root).sort(),['available','id','mode','name'])
   await show(other,'开发')
   await show(other,'Offline')
-  const offlineEntry = await mounted(other, roots, fixture, api, label => { stage = label })
+  const mark = label => { stage = label }
+  const offlineEntry = await mounted(other, roots, fixture, api, mark,
+    () => exerciseLeases({ local, api, compose, roots, fixture, mark }))
   checkLogs('fictional-outside-data','fictional-env-data')
   console.log('Mounted search, selection, read-only aliases and boundary checks OK')
   await other.close()
@@ -307,8 +312,12 @@ try {
   assert.equal(await locked.getByRole('button', {name: 'Resume Multi-environment example'}).count(), 0)
   assert.equal((await json(locked,'roots')).items[0].id, roots[0].id)
   const token = (await json(locked,'session')).csrfToken
+  await click(locked,'Open read-only · 开发 / team/original/worker')
+  await click(locked,'Start editing')
+  await locked.getByRole('button',{name:'End editing'}).waitFor()
   await sleep(62000)
   await rejected(await locked.request.get(api('roots')))
+  await locked.getByRole('button',{name:'End editing'}).waitFor({state:'hidden',timeout:10000})
   checkLogs(password,'fictional-incorrect',token)
   console.log('Password, logout and idle expiry OK')
 

@@ -95,6 +95,11 @@ final class MountedFiles {
         return complete;
     }
 
+    static void checkDirectory(Path path, String relative, String key) throws IOException {
+        // Traverse and check the directory identity without opening any files.
+        read(path, relative, key, List.of());
+    }
+
     static List<Source> read(Path path, String relative, String key, List<String> names) throws IOException {
         try (var dir = root(path)) {
             return descend(dir, relative, key, names);

@@ -54,6 +54,18 @@ class Access {
 
     boolean granted(HttpServletRequest request) {
         var session = request.getSession(false);
-        return permitsEntry(request) && session != null && Boolean.TRUE.equals(session.getAttribute("granted"));
+        if (!permitsEntry(request) || session == null || !Boolean.TRUE.equals(session.getAttribute("granted")))
+            return false;
+        // Servlet idle timers count even background polls. A lease heartbeat alone is not user activity.
+        if (mode == Mode.password) {
+            long now = System.currentTimeMillis();
+            int idle = session.getMaxInactiveInterval();
+            if (idle > 0 && session.getAttribute("interactive") instanceof Long last && now - last >= idle * 1000L) {
+                session.invalidate();
+                return false;
+            }
+            if (!"1".equals(request.getHeader("X-Studio-Background"))) session.setAttribute("interactive", now);
+        }
+        return true;
     }
 }

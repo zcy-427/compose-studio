@@ -14,8 +14,16 @@
 .mount-entry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 130px;
   gap: 18px; padding: 15px 4px; border-bottom: 1px solid var(--line); align-items: center }
 .mount-entry > div:first-child > bdi { font-weight: 600; font-size: 16px }
-.mount-entry p, .mount-files time, .mount-readonly { font-size: 14px; color: var(--secondary) }
-.mount-readonly { white-space: nowrap }
+.mount-entry p, .mount-files time { font-size: 14px; color: var(--secondary) }
+.lease-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 18px; min-height: 41px; font-size: 14px; color: var(--secondary); background: var(--soft);
+  border-bottom: 1px solid var(--line) }
+.lease-bar button { color: var(--accent); padding: 4px 8px; white-space: nowrap }
+.lease-bar button:hover { background: var(--bg) }
+@media (max-width: 760px) {
+  .lease-bar { padding: 5px 10px; flex-wrap: wrap; gap: 4px }
+  .lease-bar button { margin-left: auto }
+}
 .mount-entry button { justify-self: end; color: var(--accent); margin-right: -8px }
 .mount-files bdi { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 @media (max-width: 720px) {

@@ -4,7 +4,7 @@
 
 ## 1. 接口约定
 
-已实现会话、实例偏好、工作目录列表和挂载项目发现与只读打开。其余接口为设计基线。浏览器访问自己的 Studio 实例，前缀 `/api/v1`，JSON 使用 lowerCamelCase，时间使用 UTC。下文 `P` 代表 `/projects/{projectId}`。资源 ID 为 UUID；文件和环境用项目内键。方法列中的 `P/…` 均在项目前缀下展开。
+已实现会话、实例偏好、工作目录列表、挂载项目发现与只读打开、编辑权协调。其余接口为设计基线。浏览器访问自己的 Studio 实例，前缀 `/api/v1`，JSON 使用 lowerCamelCase，时间使用 UTC。下文 `P` 代表 `/projects/{projectId}`。资源 ID 为 UUID；文件和环境用项目内键。方法列中的 `P/…` 均在项目前缀下展开。
 
 - 同源会话使用 CSRF 防护，写请求提交当前令牌。统一密码只在建立访问会话时传入；本机或反向代理模式由部署配置决定。项目列表、文件、历史和备份均检查实例访问。禁止在请求日志记录正文、路径中的敏感值、密码和令牌。
 - 读取、更新返回 200，创建 201，无正文成功 204，异步受理 202 并返回任务 ID。列表为 `{items,nextCursor}`；以 cursor 续页，limit 默认 20、上限 100，按指定排序键及 ID 稳定分页。
@@ -65,9 +65,23 @@
 
 | 方法与路径 | 请求 | 返回与约束 |
 |---|---|---|
-| POST P/leases | tabId、挂载入口、可选 takeover 和已见 generation | 成功返回 lease、generation、expiresAt。占用时仅提示设备类型、活动时间和可否接管。接管须先处理旧会话未保存内容，失联等到超时。 |
-| PUT P/lease | 当前租约 | 续期，返回 expiresAt。 |
-| DELETE P/lease | 当前租约 | 释放；旧代次不可再次使用。 |
+| GET P/lease | 查询参数 rootId、relativePath | 返回状态：generation、occupied、device、lastActive、expiresAt、requested。只读入口可查，不返回持有者或凭据。 |
+| POST P/leases | 下例请求体，查询参数 takeover 默认 false | 空闲时取得编辑权，返回 200 {lease,status}。占用时 takeover=true 仅通知原会话，返回 202 {lease:null,status}，通知有效 1 分钟。 |
+| PUT P/lease | 同下例，使用获准的代次和 X-Edit-Lease 头 | 返回续期后的状态，不改变项目内容或代次。 |
+| DELETE P/lease | 同续期 | 释放返回 204，旧凭据立即失效。 |
+
+申请前读取状态，传入刚看到的代次。tabId 为本次工作台打开时生成的 UUID。写请求均携带 CSRF 令牌。
+
+```json
+{"entry":{"rootId":"f0016e6a-02ee-48be-a32e-ad161c67dabc","relativePath":"team/dashboard"},"tabId":"33987429-4c90-4fde-b723-71310ec08b3f","generation":0}
+```
+
+租约有效期 20 秒，工作台约每 4 秒续期或查询。无用户操作时轮询带 `X-Studio-Background: 1`，不延长密码访问的空闲期限。只有原会话主动结束或租约到期后，申请方才能用新的空闲代次重新申请，并重读所选文件。不同物理入口共用同一个项目 ID 时仍按各自权限处理。只读入口返回 403 READ_ONLY；占用返回 409 LEASE_BUSY；代次、会话、标签页、入口或凭证不匹配返回 409 LEASE_LOST。断连后停止编辑，保留本地副本。
+
+### 后续文件、草稿和写盘设计
+
+| 方法与路径 | 请求 | 返回与约束 |
+|---|---|---|
 | GET P/files | 入口、可选目录或变化游标 | 文件树或变化清单，含 fileId、path、kind、diskRevision 和异常状态；不自动返回内容。 |
 | GET P/files/{fileId} | 入口及文件键 | 明确打开获准文件，返回 path、text、diskRevision。敏感变量文件仅经用户主动选择后按会话处理，不缓存、记录或纳入快照。 |
 | GET P/draft | 无 | 当前安全快照、baseFiles、dirtyFiles、pending、acceptedRisks、omissions 和项目修订。 |

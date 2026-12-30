@@ -15,7 +15,8 @@ import studio.compose.workspace.EditLeases.*;
 class ProjectDrafts {
     record Base(String path, String diskRevision) {}
     record Change(String path, String overlayFor, List<Object> lines) {}
-    record Snapshot(List<Base> baseFiles, List<Change> files) {}
+    record Scope(List<String> paths, Boolean guarded) {}
+    record Snapshot(List<Base> baseFiles, List<Change> files, List<Scope> scopes) {}
     record Draft(long revision, Snapshot snapshot) {}
     record Update(Claim claim, Long expectedRevision, Snapshot snapshot) {}
     record Receipt(long revision, List<String> omissions) {}
@@ -55,6 +56,17 @@ class ProjectDrafts {
             throw new Rejected(409, "BASE_CHANGED");
         var entry = update.claim().entry();
         var paths = next.baseFiles().stream().map(Base::path).toList();
+        if (next.scopes() != null) {
+            require(!next.scopes().isEmpty() && next.scopes().size() <= 50);
+            var assigned = new HashSet<String>();
+            for (Scope scope : next.scopes()) {
+                require(scope != null && scope.guarded() != null && scope.paths() != null
+                        && !scope.paths().isEmpty() && scope.paths().size() <= paths.size()
+                        && paths.containsAll(scope.paths()) && new HashSet<>(scope.paths()).size() == scope.paths().size());
+                assigned.addAll(scope.paths());
+            }
+            require(assigned.containsAll(paths));
+        }
         Map<String, String> originals = new HashMap<>();
         try {
             var request = new ProjectController.Open(entry.rootId(), entry.relativePath(), paths);
@@ -120,6 +132,16 @@ class ProjectDrafts {
         " *(?:ports|profiles|expose|depends_on|networks|volumes): *\\r?");
     private static final Pattern BLOCK = Pattern.compile(
         "(?i)(?:environment|env_file|args|labels|command|entrypoint|secrets|configs|content|test)[\"']? *:|: *[|>]|:\\s*[\"'][^\"']*$");
+
+    // Recovery must be safe as literals, not just safe as references to external bytes.
+    static void checkRecovery(MountedFiles.Source original) {
+        try {
+            check(new Change(original.path(), null, Arrays.asList(original.text().split("\n", -1))),
+                    new String[0], new ArrayList<>());
+        } catch (Rejected ex) {
+            throw new Rejected(409, "UNSAFE_SOURCE");
+        }
+    }
 
     private static int check(Change file, String[] base, List<String> omissions) {
         int bytes = file.lines().size() - 1;

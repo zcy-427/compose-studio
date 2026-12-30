@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Policies } from './Protection'
+import type { Report } from '../../workers/problems.worker'
 import type { Copy } from '../../app/strings'
 import type { Project } from './project'
 
 type Line = string | number | null
 type Change = { path: string; overlayFor: string | null; lines: Line[] }
-type Snapshot = { baseFiles: NonNullable<Project['baseFiles']>; files: Change[] }
+type Scope = { paths: string[]; guarded: boolean }
+type Snapshot = { baseFiles: NonNullable<Project['baseFiles']>; files: Change[]; scopes?: Scope[] }
+type Target = Snapshot['baseFiles'][number] & { fileId: string }
+export type Written = { requestId: string; state: 'SAVED'; revision: number; results: (Target & { state: 'WRITTEN' })[] }
 export type StoredDraft = { revision: number; snapshot: Snapshot | null }
 export type Receipt = { revision: number; omissions: string[] }
 export type Channel = {
@@ -12,6 +17,7 @@ export type Channel = {
   conflict: boolean
   omissions: string[]
   save: (snapshot: Snapshot) => Promise<Receipt>
+  write: (targets: Target[]) => Promise<Written>
 }
 
 // A draft is a patch, not an export. Unedited lines never leave the browser
@@ -45,7 +51,7 @@ function projectLines(original: string | undefined, text: string): Line[] {
   })
 }
 
-function projectSnapshot(disk: Project, working: Project): Snapshot {
+function projectSnapshot(disk: Project, working: Project, policies: Policies): Snapshot {
   const files: Change[] = []
   for (const { id, path, text } of working.files) {
     const base = disk.files.find(f => f.path === path)
@@ -54,7 +60,11 @@ function projectSnapshot(disk: Project, working: Project): Snapshot {
     if (!base && (privateText.test(path) || !/^[a-z0-9][a-z0-9_.-]{0,240}\.ya?ml$/i.test(path))) throw Error()
     files.push({ path, overlayFor, lines: projectLines(base?.text, text) })
   }
-  return { baseFiles: disk.baseFiles!, files }
+  const scopes = files.some(f => f.overlayFor) ? undefined : working.environments.map(e => ({
+    paths: e.fileIds.map(id => working.files.find(f => f.id === id)!.path),
+    guarded: policies[e.id].protected
+  }))
+  return { baseFiles: disk.baseFiles!, files, scopes }
 }
 
 export function recover(disk: Project, snapshot: Snapshot | null) {
@@ -80,48 +90,108 @@ export function recover(disk: Project, snapshot: Snapshot | null) {
   return { working: { ...disk, files, environments }, conflict: false, omissions }
 }
 
-type Ack = { project: Project; omissions: string[]; failure?: 'draftFailed' | 'draftOutdated' | 'diskChanged' }
+type Ack = {
+  project: Project; omissions: string[]; attempt?: number; snapshot?: Snapshot; policies?: Policies
+  failure?: 'draftFailed' | 'draftOutdated' | 'diskChanged'
+}
+type Checks = { report?: Report; policies: Policies; pending: boolean; failed?: boolean }
+type Outcome = { project: Project; message: 'diskUpdated' | 'saveBlocked' | 'saveUnsafe' | 'saveProtected' |
+  'saveFailed' | 'saveUnknown' | 'saveConflict' }
 
-export function useDraft(disk: Project, working: Project, channel: Channel | undefined, readOnly: boolean, t: Copy) {
+function checkBatch(snapshot: Snapshot, checks: Checks, working: Project): Outcome['message'] | undefined {
+  if (!snapshot.scopes || snapshot.files.some(f => f.lines.includes(null))) return 'saveUnsafe'
+  const affected = new Set(working.environments.filter((_, i) =>
+    snapshot.files.some(f => snapshot.scopes![i].paths.includes(f.path))).map(e => e.id))
+  if (snapshot.scopes.some((s, i) => s.guarded && affected.has(working.environments[i].id))) return 'saveProtected'
+  if (checks.failed || checks.report?.failed || checks.report?.problems.some(p => affected.has(p.env) &&
+      (p.level === 'problemError' || p.level === 'unverified'))) return 'saveBlocked'
+}
+
+export function useDraft(disk: Project, working: Project, channel: Channel | undefined, readOnly: boolean,
+    t: Copy, checks: Checks, setDisk: (next: Project) => void) {
   const [ack, setAck] = useState<Ack>(() => ({
     project: channel?.working ?? disk, omissions: channel?.omissions ?? []
   }))
   const [attempt, retry] = useState(0)
-  const last = useRef<Project | undefined>(ack.project)
+  const [requested, request] = useState(false)
+  const [writing, setWriting] = useState(false)
+  const [outcome, setOutcome] = useState<Outcome>()
   const [sending, setSending] = useState(false)
+  const last = useRef<Project | undefined>(ack.project)
   const queue = useRef(Promise.resolve())
+  const { policies, report, failed, pending } = checks
+  const changed = working.files.some((f, i) => f.text !== disk.files[i]?.text)
 
-  useEffect(() => {
-    if (!channel || channel.conflict || readOnly) return
+  // A manual save bypasses the idle timer, not the ordered draft channel.
+  // Pause autosave in flight: later edits need the *returned* disk baseline.
+  useLayoutEffect(() => {
+    if (!channel || channel.conflict || readOnly || writing) return
     let current = true
     const timer = window.setTimeout(() => {
       queue.current = queue.current.then(async () => {
-        if (!current || last.current === working) return
+        if (!current || !requested && last.current === working) return
         last.current = undefined
         setSending(true)
         try {
-          const { omissions } = await channel.save(projectSnapshot(disk, working))
+          const snapshot = projectSnapshot(disk, working, policies)
+          const { omissions } = await channel.save(snapshot)
           last.current = working
-          setAck({ project: working, omissions })
+          setAck({ project: working, omissions, attempt, snapshot, policies })
         } catch (error) {
           const failure = error === 'BASE_CHANGED' ? 'diskChanged' :
             error === 'REVISION_CONFLICT' ? 'draftOutdated' : 'draftFailed'
           setAck({ project: working, omissions: [], failure })
+          if (current) request(false)
         } finally {
           setSending(false)
         }
       })
-    }, 1000)
+    }, requested ? 0 : 1000)
     return () => { current = false; clearTimeout(timer) }
-  }, [channel, disk, working, readOnly, attempt])
+  }, [channel, disk, working, readOnly, attempt, requested, writing, policies])
+
+  useEffect(() => {
+    if (!requested || writing) return
+    if (readOnly || !changed || !channel) { request(false); return }
+    if (sending || ack.attempt !== attempt || ack.project !== working || ack.policies !== policies || !ack.snapshot ||
+        !failed && (!report || report.pending || pending)) return
+    const snapshot = ack.snapshot
+    const blocked = channel.omissions.length ? 'saveUnsafe' : checkBatch(snapshot, checks, working)
+    request(false)
+    if (blocked) { setOutcome({ project: working, message: blocked }); return }
+    const targets = snapshot.files.map(({ path }) => ({
+      ...snapshot.baseFiles.find(b => b.path === path)!, fileId: working.files.find(f => f.path === path)!.id
+    }))
+    setWriting(true)
+    channel.write(targets).then(({ results }) => {
+      const baseFiles = snapshot.baseFiles.map(base => {
+        const updated = results.find(r => r.path === base.path)
+        return updated ? { path: base.path, diskRevision: updated.diskRevision } : base
+      })
+      setDisk({ ...working, baseFiles })
+      setOutcome({ project: working, message: 'diskUpdated' })
+    }).catch(error => {
+      const message = error === 'BASE_CHANGED' || error === 'REVISION_CONFLICT' ? 'saveConflict' :
+        error === 'UNSAFE_SOURCE' ? 'saveUnsafe' : error === 'PROTECTION_PENDING' ? 'saveProtected' :
+        error === 'CHECK_INCOMPLETE' || error === 'RISK_CONFIRMATION_REQUIRED' ? 'saveBlocked' :
+        error === 'WRITE_FAILED' || error === 'MODIFICATION_SET_MISMATCH' ? 'saveFailed' : 'saveUnknown'
+      setOutcome({ project: working, message })
+    }).finally(() => setWriting(false))
+  }, [requested, writing, readOnly, changed, channel, sending, ack, attempt, working, checks, setDisk])
 
   if (!channel) return
+  const busy = writing || requested
+  const save = !busy && !readOnly && changed && !channel.conflict && outcome?.message !== 'saveUnknown'
+    ? () => { setOutcome(undefined); retry(n => n + 1); request(true) } : undefined
   if (channel.conflict) return { message: t.draftConflict, warning: true, local: working !== disk }
-  if (sending || ack.project !== working) return { message: readOnly ? t.draftFailed : t.draftWaiting, local: true, warning: readOnly }
-  if (ack.failure) return { message: t[ack.failure], local: true, warning: true,
+  if (busy) return { message: t.savingProject, local: true }
+  if (sending || ack.project !== working)
+    return { save, message: readOnly ? t.draftFailed : t.draftWaiting, local: true, warning: readOnly }
+  if (ack.failure) return { save, message: t[ack.failure], local: true, warning: true,
     retry: ack.failure === 'draftFailed' ? () => retry(n => n + 1) : undefined }
   const excluded = ack.omissions.length > 0
-  const changed = working.files.some((f, i) => f.text !== disk.files[i]?.text)
-  const message = !changed ? '' : working === channel.working ? t.draftRestored : t.draftSaved
-  return { message, omitted: ack.omissions.join(', '), local: excluded && working !== channel.working, warning: excluded }
+  const result = outcome?.project === working || outcome?.message === 'saveUnknown' ? outcome.message : undefined
+  const message = result ? t[result] : !changed ? '' : working === channel.working ? t.draftRestored : t.draftSaved
+  return { save, message, omitted: ack.omissions.join(', '), local: excluded && working !== channel.working,
+    warning: excluded || !!result && result !== 'diskUpdated' }
 }

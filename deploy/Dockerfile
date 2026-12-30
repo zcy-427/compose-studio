@@ -21,6 +21,8 @@ COPY --from=web /apps/web/dist ../web/dist
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package
 
 FROM eclipse-temurin:21-jre
+COPY --from=web /usr/local/bin/node /usr/local/bin/node
+COPY --from=web /packages/compose-core /packages/compose-core
 COPY --from=api /apps/api/target/studio.jar /studio.jar
 COPY deploy/launch.sh /launch.sh
 USER 10001:10001

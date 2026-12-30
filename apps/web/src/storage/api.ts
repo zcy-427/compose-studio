@@ -18,6 +18,7 @@ export async function request<T>(path: string, method = 'GET', session?: Session
   }).catch(() => { throw 'offline' })
   if (response.status === 503) throw 'database'
   if (response.status === 409) {
+    if (path.endsWith('/saves')) throw (await response.json()).code
     if (path.endsWith('/draft')) {
       const { code } = await response.json()
       if (code === 'REVISION_CONFLICT' || code === 'BASE_CHANGED') throw code

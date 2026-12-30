@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Braces, Shield, AlertTriangle, Plus, History, Undo2, Redo2, CodeXml, Columns2, FileCode2, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
 import type { Copy } from '../../app/strings'
 import { SourceEditor, type Cursor } from '../source/SourceEditor'
@@ -71,9 +71,10 @@ export default function ProjectView({ access, active, isDirty, ...props }: Props
   return <Editor key={lease.version} {...props} project={lease.project} readOnly={lease.readOnly} bar={lease.bar} channel={lease.channel}/>
 }
 
-function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar, channel }: Props & {
-  readOnly: boolean; bar: (feedback: ReactNode) => ReactNode; channel?: Channel
+function Editor({ project: initialProject, dark, t, dirty, heading, importer, readOnly, bar, channel }: Props & {
+  readOnly: boolean; bar: (feedback: ReactNode, save?: ReactNode) => ReactNode; channel?: Channel
 }) {
+  const [project, setProject] = useState(initialProject)
   const [history, setHistory] = useState(() => start(channel?.working ?? project))
   const [group, setGroup] = useState<{ names: string[]; copy: boolean }>()
   const [adding, setAdding] = useState<{ position?: XYPosition }>()
@@ -138,7 +139,22 @@ function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar, cha
   const settingsChanged = environments.some(({ id }) =>
     JSON.stringify(enabled[id] ?? []) !== JSON.stringify(project.restored?.enabled[id] ?? []) ||
     JSON.stringify(diagnostics.rules[id] ?? {}) !== JSON.stringify(project.restored?.rules[id] ?? {}))
-  const saved = useDraft(project, draft, channel, readOnly, t)
+  const saved = useDraft(project, draft, channel, readOnly, t, {
+    report: diagnostics.report, policies: protection.policies,
+    pending: !protection.pending, failed: protection.failed
+  }, setProject)
+  useLayoutEffect(() => {
+    function save(e: KeyboardEvent) {
+      if (!surface.current || surface.current.closest('[hidden]')) return
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
+      e.preventDefault()
+      if (readOnly || e.repeat || document.querySelector('dialog[open]')) return
+      if (project.mount) saved?.save?.()
+      else setNotice(true)
+    }
+    window.addEventListener('keydown', save, true)
+    return () => window.removeEventListener('keydown', save, true)
+  }, [readOnly, saved?.save, project.mount])
   const sessionOnly = (settingsChanged && !readOnly) || (project.restored ? session !== project.restored.session : !!Object.keys(session).length) ||
     JSON.stringify(protection.policies) !== JSON.stringify(defaults(project)) ||
     positions !== history.initial.positions
@@ -247,10 +263,6 @@ function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar, cha
         travel(history.index + (e.shiftKey || e.key.toLowerCase() === 'y' ? 1 : -1))
         return
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        if (!readOnly) setNotice(true)
-      }
       if (e.key === 'Escape' && scopeOpen) { setScopeOpen(false); return }
       if (e.key === 'Escape' && (e.target as Element).closest('.canvas-tools')) return
       if (e.key === 'Escape' && narrow() && sidebar) { setSidebar(false); return }
@@ -327,7 +339,7 @@ function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar, cha
       {saved.retry && <button onClick={saved.retry}>{t.retryDraft}</button>}
       {saved.omitted && <span className="warning"> · {t.draftOmitted} <bdi>{saved.omitted}</bdi></span>}
       {sessionOnly && <span className="warning">{saved.message && ' · '}{t.draftSession}</span>}
-    </> : null)}
+    </> : null, <button onClick={saved?.save} disabled={!saved?.save} title="Ctrl + S">{t.saveProject}</button>)}
     <div className="panes" data-mode={mode}>
       {sidebar && <nav className="file-tree">
         {add}
@@ -453,7 +465,6 @@ function Editor({ project, dark, t, dirty, heading, importer, readOnly, bar, cha
       {stale && mode === 'code' && <span className="warning">{t.stale}</span>}
       {cursor?.fileId === active && !visibleMerged && !properties && !relations && <span aria-label={t.location}>{cursor.line}:{cursor.column}</span>}
       {!readOnly && <button aria-label={t.variables} onClick={() => setShowVariables(true)}><Braces size={15}/>{t.variables}</button>}
-      {project.mount && notice && !readOnly && <span>{t.noDiskSave}</span>}
       {project.mount ? <span>{[project.mount.rootName, project.mount.relativePath].filter(Boolean).join(' / ')}
         {' · '}{t.mountMode}: {t[project.mount.mode]}</span> : <span>{notice ? t.temporaryEdit : t.temporary}</span>}
     </div>

@@ -14,9 +14,18 @@ class LeaseController {
 
     private final ProjectDrafts drafts;
 
-    LeaseController(EditLeases leases, ProjectDrafts drafts) {
+    private final ProjectSaves saves;
+
+    LeaseController(EditLeases leases, ProjectDrafts drafts, ProjectSaves saves) {
         this.leases = leases;
         this.drafts = drafts;
+        this.saves = saves;
+    }
+
+    @PostMapping("/saves")
+    ProjectSaves.Receipt write(@PathVariable UUID id, @RequestBody ProjectSaves.Request request,
+            HttpSession session, @RequestHeader("X-Edit-Lease") String token) {
+        return leases.whileHeld(id, request.claim(), session, token, () -> saves.write(id, request));
     }
 
     @GetMapping("/draft")
@@ -31,6 +40,12 @@ class LeaseController {
     ProjectDrafts.Receipt save(@PathVariable UUID id, @RequestBody ProjectDrafts.Update update,
             HttpSession session, @RequestHeader("X-Edit-Lease") String token) {
         return leases.whileHeld(id, update.claim(), session, token, () -> drafts.save(id, update));
+    }
+
+    @ExceptionHandler(SaveChecks.Syntax.class)
+    ResponseEntity<?> syntax(SaveChecks.Syntax error) {
+        return ResponseEntity.unprocessableEntity().body(java.util.Map.of("code", error.getMessage(),
+                "fileId", error.fileId, "line", error.result.line(), "column", error.result.column()));
     }
 
     @ExceptionHandler(Rejected.class)

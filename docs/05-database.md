@@ -56,6 +56,8 @@ V1 中 `instance_settings.id` 是固定为 1 的 smallint，`workspace_roots.id`
 
 ## 4. 并发与失败处理
 
+V5 增加 save_batches。写前独立提交 PREPARED，recovery 仅含通过安全检查的目标原件与版本，results 保存目标路径、文件键和预期版本。每项目至多一笔未决批次。回读整批无误后，SAVED 与草稿清除、项目修订递增共同提交；写入异常且已确认撤回本次替换时记 ROLLED_BACK。中断或不能安全回退时保留 PREPARED，阻止后续写回。
+
 | 操作 | 数据库负责 | 文件系统边界与恢复 |
 |---|---|---|
 | 取得或接管编辑权 | 在同一事务内锁定 projects 行（FOR NO KEY UPDATE），再检查入口、会话、标签、代次和数据库时钟。受保护操作通过 EditLeases.whileHeld 持锁至事务结束，接管请求不撤销活跃租约。 | 不是宿主机文件锁。接管后重新读取磁盘和可恢复草稿，未传递会话敏感值。 |

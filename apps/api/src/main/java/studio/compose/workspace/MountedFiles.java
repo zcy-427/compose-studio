@@ -19,7 +19,7 @@ final class MountedFiles {
 
     // Line references are valid only for the exact bytes opened, even after an
     // external editor preserves the size and modification time of a file.
-    private static String revision(byte[] bytes) {
+    static String revision(byte[] bytes) {
         try {
             return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
         } catch (java.security.NoSuchAlgorithmException e) {
@@ -107,25 +107,33 @@ final class MountedFiles {
 
     static void checkDirectory(Path path, String relative, String key) throws IOException {
         // Traverse and check the directory identity without opening any files.
-        read(path, relative, key, List.of());
+        access(path, relative, key, RootController.Mode.RO, (dir, mode) -> null);
     }
 
-    static List<Source> read(Path path, String relative, String key, List<String> names) throws IOException {
+    interface Operation<T> {
+        T apply(SecureDirectoryStream<Path> dir, RootController.Mode mode) throws IOException;
+    }
+
+    static <T> T access(Path path, String relative, String key, RootController.Mode mode, Operation<T> op) throws IOException {
         try (var dir = root(path)) {
-            return descend(dir, relative, key, names);
+            return descend(dir, relative, key, mode, op);
         }
     }
 
-    private static List<Source> descend(SecureDirectoryStream<Path> dir, String relative, String key, List<String> names)
+    private static <T> T descend(SecureDirectoryStream<Path> dir, String relative, String key, RootController.Mode mode, Operation<T> op)
             throws IOException {
         if (!relative.isEmpty()) {
             String[] parts = relative.split("/", 2);
             if (!directory(parts[0])) throw new IOException();
             try (var nested = dir.newDirectoryStream(Path.of(parts[0]), NOFOLLOW_LINKS)) {
-                return descend(nested, parts.length == 1 ? "" : parts[1], key, names);
+                return descend(nested, parts.length == 1 ? "" : parts[1], key, mode, op);
             }
         }
         if (!identity(dir).equals(key)) throw new IOException();
+        return op.apply(dir, mode);
+    }
+
+    static List<Source> read(SecureDirectoryStream<Path> dir, List<String> names) throws IOException {
         var sources = new ArrayList<Source>();
         var seen = new HashSet<String>();
         int remaining = 5 * MIB;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Copy } from '../../app/strings'
 import { request, type Session } from '../../storage/api'
-import { recover, type Channel, type Receipt, type StoredDraft } from './drafts'
+import { recover, type Channel, type Receipt, type StoredDraft, type Written } from './drafts'
 import { readMount } from './MountedProjects'
 import { projectWorker, type Project, type YamlResult } from './project'
 
@@ -121,12 +121,26 @@ export function useEditLease(initial: Project, session: Session, active: boolean
               expectedRevision = result.revision
               return result
             }
+            const write: Channel['write'] = async baseFiles => {
+              if (disposed || held !== proof || Date.now() >= deadline) throw Error()
+              const requestId = crypto.randomUUID()
+              const result = await request<Written>('projects/' + id + '/saves', 'POST', session, {
+                claim, expectedRevision, requestId, baseFiles, confirmations: [], risks: [], confirmedRiskIds: []
+              }, headers)
+              if (held !== proof || disposed || result.requestId !== requestId || result.state !== 'SAVED' ||
+                  result.revision !== expectedRevision + 1 || result.results.length !== baseFiles.length ||
+                  !baseFiles.every(f => result.results.some(r => r.path === f.path && r.fileId === f.fileId &&
+                    r.state === 'WRITTEN' && r.diskRevision && r.diskRevision !== f.diskRevision)))
+                throw Error()
+              expectedRevision = result.revision
+              return result
+            }
             // A slow re-read must not enable editing under a grant that has since expired.
             const next = await renew(proof)
             if (!current()) return
             status = next
             lost = false
-            setLoaded({ project: fresh, version: proof.generation, channel: { ...restored, save } })
+            setLoaded({ project: fresh, version: proof.generation, channel: { ...restored, save, write } })
           }
         } else {
           const next = held ? await renew(held) : await request<Status>(path + query, 'GET', undefined, undefined, { background })
@@ -194,7 +208,7 @@ export function useEditLease(initial: Project, session: Session, active: boolean
   const message = pending ? t.leaseWorking : editing ? status?.requested ? t.incomingTakeover : t.editingHere :
     !status ? (failed || lost ? t.leaseUnknown : t.leaseChecking) :
     occupied ? waiting ? t.waitForRelease : t.occupied : waiting ? t.handoffReady : t.readonly
-  const bar = (feedback: ReactNode) => mount && active && <div className="lease-bar">
+  const bar = (feedback: ReactNode, save?: ReactNode) => mount && active && <div className="lease-bar">
     <span role="status" className={lost || failed || (editing && status?.requested) ? 'warning' : ''}>
       {!editing && occupied && t.readonly + ' · '}{editing && feedback && !status?.requested ? feedback : message}
       {editing && feedback && status?.requested && <> · {feedback}</>}
@@ -202,6 +216,7 @@ export function useEditLease(initial: Project, session: Session, active: boolean
       {!editing && occupied && status.device && status.lastActive &&
         <> · {t[status.device]} · {t.lastActive} {new Date(status.lastActive).toLocaleTimeString(document.documentElement.lang)}</>}
     </span>
+    {editing && save}
     {!pending && (!status ? <button onClick={() => act('check')}>{t.refreshLease}</button> :
       editing ? <button onClick={() => act('release')}>{t.releaseEdit}</button> :
       mount.mode === 'RW' && (occupied ?

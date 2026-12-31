@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
@@ -20,7 +20,6 @@ const verify = process.argv.includes('--verify')
 const build = verify || process.argv.includes('--build')
 const deploy = fileURLToPath(new URL('../../../deploy/compose.yaml', import.meta.url))
 const dir = mkdtempSync(join(tmpdir(), 'studio-e2e-'))
-const override = join(dir, 'check.yaml')
 const envFile = join(dir, 'empty.env')
 const project = 'studio-test-' + randomUUID()
 const image = 'compose-studio-verify:' + project
@@ -47,27 +46,28 @@ function docker(args, timeout = 90000) {
   if (result.error) throw result.error
   if (result.status !== 0) {
     // BuildKit can put diagnostics on either stream; never echo a log tail.
-    const operation = args[0] === 'compose' ? args[args.indexOf(override) + 1] : args[0]
+    const operation = args[0] === 'compose' ? args[args.lastIndexOf('-f') + 2] : args[0]
     const detail = operation === 'build' ? diagnostics(result) : ''
     throw new Error(`Docker ${operation} exited with ${result.status ?? result.signal}` +
       (detail ? '\n' + detail : '。请在本机检查该阶段的 Docker 状态或构建记录。'))
   }
   return result.stdout
 }
-const compose = (...args) => docker(
-  ['compose', '--env-file', envFile, '-p', project, '-f', deploy, '-f', override, ...args],
+const deployment = (name, folder) => (...args) => docker(
+  ['compose', '--env-file', envFile, '-p', name, '-f', deploy, '-f', join(folder,'check.yaml'), ...args],
   args[0] === 'build' ? 900000 : 90000)
+const compose = deployment(project, dir)
 const endpoint = service => 'http://' + compose('port', service, '8080').trim()
-const mount = file => JSON.stringify(join(dir, file).replaceAll('\\', '/'))
 let url
-function configure(mode, withRoots, port) {
-  writeFileSync(join(dir, 'access'), mode === 'password' ? password : proxy)
-  writeFileSync(join(dir, 'roots'), JSON.stringify(withRoots ? [
+function configure(mode, withRoots, port, folder = dir) {
+  const mount = file => JSON.stringify(join(folder, file).replaceAll('\\', '/'))
+  writeFileSync(join(folder, 'access'), mode === 'password' ? password : proxy)
+  writeFileSync(join(folder, 'roots'), JSON.stringify(withRoots ? [
     {key:'dev', name:'开发', mode:'RW'}, {key:'prod', name:'生产', mode:'RO'},
     {key:'limited', name:'Limited', mode:'RW'}, {key:'missing', name:'Offline', mode:'RO'},
     {key:'mirror', name:'Mirror', mode:'RW'}
   ] : []))
-  writeFileSync(join(dir, 'nginx.conf'), `events {}
+  writeFileSync(join(folder, 'nginx.conf'), `events {}
 http {
   access_log off;
   server {
@@ -79,7 +79,7 @@ http {
     }
   }
 }`)
-  writeFileSync(override, `services:
+  writeFileSync(join(folder, 'check.yaml'), `services:
   studio:
 ${build ? '    image: ' + image : ''}
     ports: !override ["127.0.0.1:${port}:8080"]
@@ -131,9 +131,9 @@ async function start(mode, withRoots = true) {
   url = endpoint('studio')
   await ready(mode === 'proxy' ? headers : {})
 }
-async function ready(extra = {}) {
+async function ready(extra = {}, origin = url) {
   for (let i=0; i<90; i++) {
-    const r = await fetch(url + '/api/v1/session', {headers:extra, signal:AbortSignal.timeout(1500)}).catch(() => null)
+    const r = await fetch(origin + '/api/v1/session', {headers:extra, signal:AbortSignal.timeout(1500)}).catch(() => null)
     if (r?.ok) return
     await sleep(500)
   }
@@ -144,10 +144,10 @@ const api = path => url + '/api/v1/' + path
 const show = (page, text) => page.getByText(text, {exact:true}).first().waitFor({timeout:18000})
 const click = (page, name) => page.getByRole('button', {name, exact:true}).click()
 const json = async (page, path) => (await page.request.get(api(path))).json()
-const local = async () => {
+const local = async (origin = url) => {
   const page = await browser.newPage({viewport:{width:1366,height:768}})
-  await page.route('**/*', route => new URL(route.request().url()).origin === url ? route.continue() : route.abort())
-  const response = await page.goto(url)
+  await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+  const response = await page.goto(origin)
   const policy = response.headers()['content-security-policy'].split(';').map(rule => rule.trim())
   assert.ok(policy.includes("default-src 'self'"))
   assert.ok(policy.every(rule => !rule.includes("'unsafe-inline'") || rule.startsWith('style-src ')))
@@ -157,6 +157,27 @@ const rejected = async response => assert.ok([401,403].includes(response.status(
 const checkLogs = (...values) => {
   const logs = compose('logs')
   for (const value of values) assert.ok(!logs.includes(value), 'secret in logs')
+}
+
+// Only the image is shared. The empty editor has its own origin, database,
+// mounts and browser context; its requests cannot refresh the idle session.
+async function editorJourney() {
+  const folder = join(dir, 'editor')
+  mkdirSync(folder)
+  configure('local', false, '', folder)
+  const editor = deployment(project + '-editor', folder)
+  try {
+    editor('up', '-d', '--pull', 'never', '--no-build')
+    const origin = 'http://' + editor('port', 'studio', '8080').trim()
+    await ready({}, origin)
+    const imports = await local(origin)
+    await show(imports, '尚未授权工作目录')
+    await temporary(imports)
+    await imports.close()
+    console.log('Temporary projects, composition, cancellation and input limits OK')
+  } finally {
+    editor('down', '--volumes')
+  }
 }
 
 try {
@@ -181,12 +202,6 @@ try {
   }
   console.log('Testing isolated deployments:', project)
   await start('local', false)
-  stage = 'temporary projects'
-  const imports = await local()
-  await show(imports, '尚未授权工作目录')
-  await temporary(imports)
-  await imports.close()
-  console.log('Temporary projects, composition, cancellation and input limits OK')
   stage = 'local workspace'
   const page = await local()
   await show(page, '尚未授权工作目录')
@@ -328,11 +343,20 @@ try {
   await click(locked,'Open read-only · 开发 / team/original/worker')
   await click(locked,'Start editing')
   await locked.getByRole('button',{name:'End editing'}).waitFor()
-  await sleep(62000)
-  await rejected(await locked.request.get(api('roots')))
-  await locked.getByRole('button',{name:'End editing'}).waitFor({state:'hidden',timeout:10000})
-  checkLogs(password,'fictional-incorrect',token)
-  console.log('Password, logout and idle expiry OK')
+  async function idleExpiry() {
+    await sleep(62000)
+    await rejected(await locked.request.get(api('roots')))
+    await locked.getByRole('button',{name:'End editing'}).waitFor({state:'hidden',timeout:10000})
+    checkLogs(password,'fictional-incorrect',token)
+    console.log('Password, logout and idle expiry OK')
+  }
+  // Settle both before changing the primary deployment or removing the image.
+  const [idle, editor] = await Promise.allSettled([idleExpiry(), editorJourney()])
+  if (idle.status === 'rejected') throw idle.reason
+  if (editor.status === 'rejected') {
+    stage = 'temporary projects'
+    throw editor.reason
+  }
 
   await start('proxy')
   const gateway = endpoint('gateway')

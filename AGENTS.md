@@ -5,7 +5,7 @@
 先读[规格索引](docs/specs/README.md)和[验收记录](docs/07-acceptance.md)。按授权核对 GitHub Issue 正文、评论、父子关系和 Blocked by，再读对应规格。状态与依赖以 GitHub 为准，无阻塞不等于授权。
 
 - 遵循[单项交付](docs/delivery.md)：一个子 Issue、一个独立分支、一个 PR。改前检查工作树，保留他人改动。逐项验收，不先做整批再拆分。
-- 按[验收入口](deploy/README.md#verification)准备环境，交付跑一次 `npm run delivery -- verify`。不拆跑、重复构建或用[场景取证](.agents/skills/verify-compose-studio/SKILL.md)替代。PowerShell 用 `login: false` 或 `pwsh -NoProfile`；合并独立只读查询，长任务等原进程，失败先查对应阶段。
+- 按[验收入口](deploy/README.md#verification)准备环境，交付跑一次 `npm run delivery -- verify`，由脚本选择文档或完整验收。不拆跑、重复构建或用[场景取证](.agents/skills/verify-compose-studio/SKILL.md)替代。PowerShell 用 `login: false` 或 `pwsh -NoProfile`；合并独立只读查询，长任务等原进程，失败先查对应阶段。
 - 仓库公开，暂存前逐项检查凭据和个人信息。用户验收且授权后才提交、推送。未经许可不发布、不选许可证。按交付流程通过检查后自动合并再关单，不绕过保护或评审。
 
 按任务查阅[需求](docs/01-requirements.md)、[交互](docs/02-product-design.md)、[技术验证](docs/03-architecture.md)、[系统](docs/04-system-design.md)、[数据库](docs/05-database.md)和 [API](docs/06-api.md)，同步更新契约、样例和测试。

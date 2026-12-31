@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
     # Retargeting a stacked PR changes the merge candidate without a push.
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   instance:
-    name: "${{ github.event.action == 'edited' && !github.event.changes.base && 'PR metadata' || 'Compose + Playwright' }}"
+    name: "${{ github.event.action == 'edited' && !github.event.changes.base && 'PR metadata' || 'Studio verification' }}"
     env:
       metadata: ${{ github.event.action == 'edited' && !github.event.changes.base }}
     runs-on: ubuntu-24.04
@@ -31,6 +31,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - if: env.metadata != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -39,12 +40,21 @@ jobs:
           cache-dependency-path: |
             apps/web/package-lock.json
             packages/compose-core/package-lock.json
-      - name: Prepare dependencies and Chromium
+      - name: Check the candidate against its base
+        id: scope
         if: env.metadata != 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node tools/delivery.mjs ci-scope "$BASE" >> "$GITHUB_OUTPUT"
+      - name: Verify documentation delivery
+        if: steps.scope.outputs.scope == 'docs'
+        run: node --test tools/delivery.test.mjs
+      - name: Prepare dependencies and Chromium
+        if: env.metadata != 'true' && steps.scope.outputs.scope != 'docs'
         run: npm run setup -- --with-deps
       - name: Build and verify isolated deployments
         id: verify
-        if: env.metadata != 'true'
+        if: env.metadata != 'true' && steps.scope.outputs.scope != 'docs'
         env:
           STUDIO_FAILURE_DIR: ${{ runner.temp }}/workbench-failure
         run: npm run verify

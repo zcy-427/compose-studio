@@ -70,8 +70,9 @@ class LeaseController {
 
     @ExceptionHandler(SaveChecks.Syntax.class)
     ResponseEntity<?> syntax(SaveChecks.Syntax error) {
+        var first = error.issues.getFirst();
         return ResponseEntity.unprocessableEntity().body(java.util.Map.of("code", error.getMessage(),
-                "fileId", error.fileId, "line", error.result.line(), "column", error.result.column()));
+                "issues", error.issues, "fileId", first.fileId(), "line", first.line(), "column", first.column()));
     }
 
     @ExceptionHandler(Rejected.class)

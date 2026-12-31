@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { analyzeSource, sourceLimits } from '@compose-studio/compose-core'
+import { analyzeSource, checkSaveSources, sourceLimits } from '@compose-studio/compose-core'
 
 const read = path => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8')
 const annotated = read('tests/fixtures/yaml/annotated.yaml').replace(/\r\n/g, '\n')
 const port = '"127.0.0.1:8080:80"'
+
+test('写前逐份检查：未知标签与合法变量不冒充语法错误，也不遮住其他文件', () => {
+  const file = (id, text) => ({ id, path: id + '.yaml', text })
+  const variable = file('var', 'image: "${IMAGE:?required}"')
+  const tag = file('tag', 'ports: !override []')
+  assert.deepEqual(checkSaveSources([variable]), { issues: [], incomplete: false })
+  assert.deepEqual(checkSaveSources([tag]), { issues: [], incomplete: true })
+  const { incomplete, issues } = checkSaveSources([tag, file('dev', 'ports:\r\n  - "80:80\r\n'),
+    variable, file('prod', 'image: "demo')])
+  assert.equal(incomplete, true)
+  assert.deepEqual(issues.map(i => [i.fileId, i.line, i.column, i.offset]), [['dev', 2, 5, 12], ['prod', 1, 8, 7]])
+})
 
 function analyze(text, status = 'parsed', code) {
   const file = { id: 'dev', path: 'config/compose.dev.yaml', text }

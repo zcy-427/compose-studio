@@ -202,6 +202,21 @@ function Editor({ project: initialProject, dark, t, dirty, heading, importer, re
   // On first load there is no safe diagram to navigate. Do not steal the
   // cursor again on every keystroke while the user is repairing the document.
   const initial = useRef<Environment | null>(null)
+  function locateSyntax(file: Project['files'][number], line: number, column: number, offset?: number) {
+    const next = env.fileIds.includes(file.id) ? env : environments.find(e => e.fileIds.includes(file.id))
+    if (next) {
+      initial.current = next
+      setEnvId(next.id)
+    }
+    // The instance supplies only one-based coordinates, not source offsets.
+    if (offset === undefined) {
+      const breaks = /\r\n?|\n/g
+      for (let i = 1; i < line; i++) if (!breaks.exec(file.text)) return
+      offset = breaks.lastIndex + column - 1
+    }
+    source(file.id, { fileId: file.id, start: offset, end: offset })
+  }
+
   useEffect(() => {
     if (!result || initial.current === env) return
     initial.current = env
@@ -339,6 +354,12 @@ function Editor({ project: initialProject, dark, t, dirty, heading, importer, re
     </div>
     {bar(saved && (saved.message || sessionOnly || saved.omitted) ? <>
       <span className={saved.warning ? 'warning' : undefined}>{saved.message}</span>
+      {saved.syntax && <span className="syntax-links">{saved.syntax.map(({ fileId, line, column, offset }) => {
+        const file = files.find(f => f.id === fileId)
+        return file && <button key={fileId} title={t.locateProblem} onClick={() => locateSyntax(file, line, column, offset)}>
+          <bdi>{file.path}:{line}:{column}</bdi>
+        </button>
+      })}</span>}
       {saved.file && <bdi> · {saved.file}</bdi>}
       {saved.compare && <button onClick={() => setComparing(true)}>{t.compareFiles}</button>}
       {saved.retry && <button onClick={saved.retry}>{t.retryDraft}</button>}

@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Policies } from './Protection'
 import type { Report } from '../../workers/problems.worker'
 import type { Copy } from '../../app/strings'
-import type { Project } from './project'
+import { projectWorker, type Project } from './project'
+import type { checkSaveSources } from '../../../../../packages/compose-core/src/index'
 
 type Line = string | number | null
 type Change = { path: string; overlayFor: string | null; lines: Line[] }
@@ -114,8 +115,31 @@ type Ack = {
   failure?: 'draftFailed' | Reason; file?: string
 }
 type Checks = { report?: Report; policies: Policies; pending: boolean; failed?: boolean }
-type Outcome = { project: Project; file?: string; message: Reason | 'diskUpdated' | 'saveBlocked' | 'saveProtected' |
+type Location = { fileId: string; line: number; column: number; offset?: number }
+type Outcome = { project: Project; file?: string; syntax?: Location[]; message: Reason | 'diskUpdated' | 'saveBlocked' | 'saveProtected' | 'saveSyntax' |
   'saveFailed' | 'saveUnknown' | 'saveConflict' }
+
+// A draft can contain omitted lines. Inspect the actual editor buffers, not
+// reconstructed text or a filtered report, and bind the result to this PUT.
+function useSaveSyntax(ack: Ack | undefined) {
+  type Reply = ReturnType<typeof checkSaveSources>
+  const [reply, setReply] = useState<{ snapshot: Snapshot; result: Reply }>()
+  useEffect(() => {
+    if (!ack?.snapshot) return
+    const { snapshot } = ack
+    const targets = new Set(snapshot.files.map(f => f.path))
+    const job = projectWorker()
+    const fail = () => setReply({ snapshot, result: { issues: [], incomplete: true } })
+    job.onerror = fail
+    job.onmessage = ({ data }: MessageEvent<Reply | { failed: true }>) => {
+      if ('failed' in data) fail()
+      else setReply({ snapshot, result: data })
+    }
+    job.postMessage({ saveSources: ack.project.files.filter(f => targets.has(f.path)) })
+    return () => job.terminate()
+  }, [ack])
+  return reply && reply.snapshot === ack?.snapshot ? reply.result : undefined
+}
 
 function checkBatch(snapshot: Snapshot, checks: Checks, working: Project): Outcome['message'] | undefined {
   if (!snapshot.scopes || snapshot.files.some(f => f.lines.includes(null))) return 'saveUnsafe'
@@ -139,6 +163,8 @@ export function useDraft(disk: Project, working: Project, channel: Channel | und
   const last = useRef<Project | undefined>(ack.project)
   const queue = useRef(Promise.resolve())
   const { policies, report, failed, pending } = checks
+  const syntax = useSaveSyntax(requested && ack.attempt === attempt && ack.project === working &&
+    ack.policies === policies ? ack : undefined)
   const changed = working.files.some((f, i) => f.text !== disk.files[i]?.text || disk.baseFiles?.[i]?.diskRevision === null)
 
   // A manual save bypasses the idle timer, not the ordered draft channel.
@@ -171,10 +197,15 @@ export function useDraft(disk: Project, working: Project, channel: Channel | und
   useEffect(() => {
     if (!requested || writing) return
     if (readOnly || !changed || !channel) { request(false); return }
-    if (sending || ack.attempt !== attempt || ack.project !== working || ack.policies !== policies || !ack.snapshot ||
-        !failed && (!report || report.pending || pending)) return
+    if (sending || !syntax || !ack.snapshot) return
+    if (syntax.issues.length) {
+      request(false)
+      setOutcome({ project: working, message: 'saveSyntax', syntax: syntax.issues })
+      return
+    }
+    if (!failed && (!report || report.pending || pending)) return
     const snapshot = ack.snapshot
-    const blocked = channel.omissions.length ? 'saveUnsafe' : checkBatch(snapshot, checks, working)
+    const blocked = channel.omissions.length ? 'saveUnsafe' : syntax.incomplete ? 'saveBlocked' : checkBatch(snapshot, checks, working)
     request(false)
     if (blocked) {
       setOutcome({ project: working, message: blocked, file: ack.omissions[0] ?? channel.omissions[0] ??
@@ -194,12 +225,16 @@ export function useDraft(disk: Project, working: Project, channel: Channel | und
       setOutcome({ project: working, message: 'diskUpdated' })
     }).catch(error => {
       const { reason, code, file } = problem(error)
+      if (code === 'YAML_SYNTAX_ERROR') {
+        setOutcome({ project: working, message: 'saveSyntax', syntax: error.issues ?? [error] })
+        return
+      }
       const message = reason ?? (code === 'PROTECTION_PENDING' ? 'saveProtected' :
         code === 'CHECK_INCOMPLETE' || code === 'RISK_CONFIRMATION_REQUIRED' ? 'saveBlocked' :
         code === 'WRITE_FAILED' || code === 'MODIFICATION_SET_MISMATCH' ? 'saveFailed' : 'saveUnknown')
       setOutcome({ project: working, message, file })
     }).finally(() => setWriting(false))
-  }, [requested, writing, readOnly, changed, channel, sending, ack, attempt, working, checks, setDisk])
+  }, [requested, writing, readOnly, changed, channel, sending, ack, syntax, working, checks, setDisk])
 
   if (!channel) return
   const busy = writing || requested
@@ -233,7 +268,8 @@ export function useDraft(disk: Project, working: Project, channel: Channel | und
   const excluded = ack.omissions.length > 0
   const result = outcome?.project === working || outcome?.message === 'saveUnknown' ? outcome.message : undefined
   const message = result ? t[result] : !changed ? '' : working === channel.working ? t.draftRestored : t.draftSaved
-  return { save, message, file: result && outcome?.file, compare: compare(result), resolve,
+  return { save, message, file: result && outcome?.file, syntax: result === 'saveSyntax' ? outcome?.syntax : undefined,
+    compare: compare(result), resolve,
     omitted: ack.omissions.join(', '), local: excluded && working !== channel.working,
     warning: excluded || !!result && result !== 'diskUpdated' }
 }

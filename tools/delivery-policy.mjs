@@ -1,7 +1,7 @@
 export const repo = 'zcy-427/compose-studio'
 export const url = 'https://github.com/' + repo
 export const workflow = 'Studio CI'
-export const job = 'Compose + Playwright'
+export const job = 'Studio verification'
 
 export function requireThat(value, message) {
   if (!value) throw Error(message)
@@ -39,8 +39,8 @@ export class Pending extends Error {}
 function pending(message) { throw new Pending(message) }
 
 // Use the individual run linked by GitHub, not just the shared job name.
-// An old run cannot stand in for a new check after ready_for_review.
-export function checks(pr, readyAt, readRun) {
+// Promotion does not change the tested merge candidate.
+export function checks(pr, readRun) {
   const checks = pr.statusCheckRollup ?? []
   for (const c of checks) {
     const result = c.__typename === 'StatusContext' ? c.state : c.conclusion
@@ -49,29 +49,23 @@ export function checks(pr, readyAt, readRun) {
   }
   if (checks.some(c => c.__typename === 'StatusContext' ? c.state !== 'SUCCESS' :
       c.status !== 'COMPLETED' || c.conclusion !== 'SUCCESS')) pending('检查尚未完成')
-  const runs = new Map()
+  let ci
   for (const c of checks.filter(c => c.workflowName === workflow && c.name === job)) {
     const link = c.detailsUrl?.match(/\/actions\/runs\/(\d+)\/job\/(\d+)$/)
     requireThat(link && c.detailsUrl === url + link[0], '无法确认检查来源')
     const run = readRun(link[1])
     requireThat(String(run.id) === link[1] && run.path === '.github/workflows/studio.yml' &&
       run.event === 'pull_request' && run.head_sha === pr.headRefOid &&
-      run.pull_requests.some(p => p.number === pr.number && p.base.sha === pr.baseRefOid &&
+      run.pull_requests.some(p => p.number === pr.number && p.base.ref === 'main' && p.base.sha === pr.baseRefOid &&
         p.head.sha === pr.headRefOid), 'CI 不属于当前 PR 或基线已过期')
     if (run.status !== 'completed') pending('Studio CI 正在收尾')
     requireThat(run.conclusion === 'success', 'Studio CI 未成功')
-    runs.set(run.id, run)
+    if (!ci || run.id > ci) ci = run.id
   }
-  if (!runs.size) pending('缺少 Studio CI')
-  const ordered = [...runs.values()].sort((a, b) => b.id - a.id)
-  if (pr.isDraft) return { draft: ordered[0].id }
-  if (!readyAt) pending('尚未找到转为可评审的事件')
-  const draft = ordered.find(r => r.created_at < readyAt)
-  const ready = ordered.find(r => r.created_at >= readyAt)
-  requireThat(draft, '缺少同一提交和基线的草稿 CI')
-  if (!ready) pending('等待转为可评审后的新 CI')
+  if (!ci) pending('缺少 Studio CI')
+  if (pr.isDraft) return ci
   requireThat(['', 'APPROVED'].includes(pr.reviewDecision), '仍需评审或修改')
   if (pr.mergeStateStatus === 'UNKNOWN') pending('GitHub 正在计算可合并状态')
   requireThat(pr.mergeStateStatus === 'CLEAN' && pr.mergeable === 'MERGEABLE', '分支保护、冲突或其他合并条件未满足')
-  return { draft: draft.id, ready: ready.id }
+  return ci
 }

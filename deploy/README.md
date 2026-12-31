@@ -125,6 +125,9 @@ npm run verify
 | `npm run check` | 运行引擎检查，再检查实例测试脚本语法、Compose 配置、TypeScript 和 Vite 构建。不启动容器。 |
 | `npm run test:integration` | 仅对已准备好的部署镜像运行实例测试，等同于在 `apps/web` 运行 `npm test`。需预备部署文件中的 Studio、PostgreSQL 镜像及 `nginx:1.27-alpine`。不构建、不拉取，不证明当前源码已通过。 |
 | `npm run verify` | 与 [GitHub CI](../.github/workflows/studio.yml) 共用。先检查 Linux Docker 引擎和前端类型，再运行预检测试、引擎检查和[受控样例规范化对照](../packages/compose-core/tests/compose.config.mjs)。随后检查部署配置、补齐缺失的数据库和代理镜像、构建临时 Studio 镜像并运行实例测试。 |
+| `npm run delivery -- verify` | [单项交付](../docs/delivery.md)入口。文档验收只需 Node.js 和 Git；其他改动自动运行完整的 `npm run verify`。 |
+
+本地和 CI 使用[同一范围判断](../tools/verification.mjs)。仅新增或修改根目录、`deploy/`、`packages/compose-core/` 的 README.md 或 `docs/`、`docs/specs/` 直属的普通 Markdown 文件时，检查差异空白、标题、仓库内链接路径和交付规则，不安装浏览器或构建镜像。删除、改名、样例、脚本、混合改动或无法判定范围时执行完整验收。
 
 单独复现工作台操作，用 `npm run proof -- relations`（连线）、`layout`（布局）、`export`（导出）或 `bundle`（项目包）。从输出中的 Evidence 目录查看截图和 `proof.jsonl`。其他入口、就绪检查与清理见[验收技能](../.agents/skills/verify-compose-studio/SKILL.md)。单场景不能替代完整验收。
 
@@ -132,8 +135,8 @@ npm run verify
 
 预检失败时，先确认 `docker version` 有 Server 且使用 Linux 容器。前端类型错误会显示仓库内文件、行列和 TS 编号；如需完整编译器消息，在本机 `apps/web` 目录执行 `npm exec --no -- tsc --noEmit`。不要公开原始日志。只有完整验收在本机通过类型检查后才让临时镜像直接执行 Vite 打包；默认镜像构建和独立 `--build` 仍检查类型。
 
-每次使用独立的 Compose 项目、随机回环端口、临时目录、虚构凭据和独立卷。测试结束后清理本次实例与卷，完整验收还会移除临时镜像标签，不替换部署镜像。失败时先看输出中的阶段、项目名和错误；清理失败也返回非零退出码。
+密码会话真实闲置 62 秒期间，临时项目编辑测试使用同一镜像，在另一个 `<项目名>-editor` 实例运行。两个实例的随机回环端口、浏览器会话、数据库、挂载与卷相互独立。测试结束后清理两套实例与卷，完整验收还会移除临时镜像标签，不替换部署镜像。失败时先看输出中的阶段、项目名和错误；清理失败也返回非零退出码。
 
 工作台场景失败时，按终端中的场景名和 `temporary.mjs` 行号定位操作。查看 `Workbench evidence` 指向的临时目录：`summary.txt` 记录失败位置，`roles.txt` 只保留 ARIA 角色层级，`layout.png` 隐去文本、输入和画布内容。浏览器已退出时可能只有摘要。CI 仅在验收失败时收集这三个文件，保留 3 天。密码登录和代理场景不采集页面。
 
-PR 只改标题或正文时运行轻量的 `PR metadata`，不打断在途验收，也不计入两轮检查。改目标到 main、推送新提交或转为可评审都会运行完整验收。
+PR 只改标题或正文时运行 `PR metadata`，不打断也不替代 `Studio verification`。新建、重开、改目标到 main 或推送新提交会触发验收；仅转为可评审不重复构建。合入 main 后仍独立复测。

@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { verification } from './verification.mjs'
 import { repo, url, checks, matchPR, validateBody, issueNumber, Pending, requireThat } from './delivery-policy.mjs'
 
 const fields = 'number,state,body,isDraft,headRepository,headRefName,headRefOid,baseRefName,baseRefOid,' +
@@ -36,11 +37,14 @@ function candidate(staged = false, mergedBase) {
 function verify(path) {
   const before = candidate(true)
   writeFileSync(path, '{}')
-  const result = spawnSync(process.execPath, [process.env.npm_execpath, 'run', 'verify'], { stdio: 'inherit' })
-  requireThat(result.status === 0 && !result.error, '完整验收失败')
+  const scope = verification(git, before.base, before.tree)
+  const label = scope === 'docs' ? '文档验收' : '完整验收'
+  const args = scope === 'docs' ? ['--test', 'tools/delivery.test.mjs'] : [process.env.npm_execpath, 'run', 'verify']
+  const result = spawnSync(process.execPath, args, { stdio: 'inherit' })
+  requireThat(result.status === 0 && !result.error, label + '失败')
   requireThat(JSON.stringify(before) === JSON.stringify(candidate(true)), '验收期间工作树或基线已变化')
-  writeFileSync(path, JSON.stringify(before))
-  console.log('完整验收已关联到当前文件树和基线，尚未授权任何远程操作。')
+  writeFileSync(path, JSON.stringify({ ...before, scope }))
+  console.log(label + '已关联到当前文件树和基线，尚未授权任何远程操作。')
 }
 
 function local() {
@@ -68,6 +72,7 @@ function local() {
         requireThat([url, 'git@github.com:' + repo].includes(remote), 'origin 与目标仓库不一致')
       }
       requireThat(covers(proof, c, git('show', '-s', '--format=%P', 'HEAD')), '缺少对应本地记录，请运行 npm run delivery -- verify')
+      if (proof.scope === 'docs') requireThat(verification(git, c.base, c.tree) === 'docs', '改动需要完整验收')
       return { ...c, title: git('log', '-1', '--format=%s'), proof }
     },
     record: proof => writeFileSync(path, JSON.stringify(proof))
@@ -102,9 +107,6 @@ export function remote(c) {
       if (comments.some(m => m.user.login === login && m.body.includes(marker))) return
       command('gh', ['issue', 'comment', String(c.issue), '--repo', repo, '--body-file', '-'], text + '\n\n' + marker)
     },
-    readyAt: number => all('issues/' + number + '/events').filter(e =>
-      ['ready_for_review', 'convert_to_draft'].includes(e.event)).map(e =>
-      e.event === 'ready_for_review' ? e.created_at : undefined).at(-1),
     run: id => api('actions/runs/' + id),
     ready: number => gh('pr', 'ready', String(number)),
     merge: number => gh('pr', 'merge', String(number), '--merge', '--match-head-commit', c.head,
@@ -125,6 +127,10 @@ function sameCandidate(localState, c) {
 
 export async function deliver(args, state = local(), connect = remote, pause = () => sleep(15000)) {
   const [action, flag, file] = args
+  if (action === 'ci-scope' && args.length === 2) {
+    console.log('scope=' + verification(git, flag, 'HEAD'))
+    return
+  }
   if (action === 'verify' && args.length === 1) return state.verify()
   if (action === 'status' && args.length === 1) {
     const c = state.status()
@@ -180,7 +186,8 @@ export async function deliver(args, state = local(), connect = remote, pause = (
     requireThat(pr?.isDraft && pr.state === 'OPEN' && (!number || pr.number === number) && sameBody(pr), '草稿不存在或正文不一致，请核对')
     matchPR(pr, c)
     state.record({ ...c.proof, staged: false, head: c.head })
-    hub.comment('publish', c.title + '，见 #' + pr.number + '（' + c.head + '）。本地 npm run verify 已通过，复验步骤与结果见 PR。')
+    const label = c.proof.scope === 'docs' ? '文档验收' : '完整验收'
+    hub.comment('publish', c.title + '，见 #' + pr.number + '（' + c.head + '）。本地' + label + '已通过，复验步骤与结果见 PR。')
     console.log(url + '/pull/' + pr.number)
     return
   }
@@ -195,11 +202,10 @@ export async function deliver(args, state = local(), connect = remote, pause = (
       const sha = pr.mergeCommit?.oid
       requireThat(sha && hub.merged(sha), '尚未确认目标提交已合入 main')
       if (finish && hub.issue() === 'OPEN') {
-        requireThat(proof.number === number && proof.commit === c.head && proof.draft && proof.ready,
+        requireThat(proof.number === number && proof.commit === c.head && proof.ci,
           '缺少本次合并前的 CI 记录，请人工检查')
-        const runs = url + '/actions/runs/'
-        hub.comment('merge', '已通过 #' + number + ' 合入 main（' + sha + '）。[草稿 CI](' +
-          runs + proof.draft + ') 和 [可评审 CI](' + runs + proof.ready + ') 均通过。')
+        hub.comment('merge', '已通过 #' + number + ' 合入 main（' + sha + '）。[Studio CI](' +
+          url + '/actions/runs/' + proof.ci + ') 已通过。')
         hub.close()
       }
       console.log('已确认合入 main：' + sha)
@@ -208,8 +214,10 @@ export async function deliver(args, state = local(), connect = remote, pause = (
     requireThat(pr.state === 'OPEN', 'PR 已关闭，未合入')
     open()
     try {
-      const runs = checks(pr, pr.isDraft ? undefined : hub.readyAt(number), hub.run)
-      console.log('#' + number + ' ' + c.head + ' → main ' + c.base, runs)
+      const ci = checks(pr, hub.run)
+      console.log('#' + number + ' ' + c.head + ' → main ' + c.base, 'CI', ci)
+      if (!pr.isDraft) requireThat(proof.number === number && proof.ci === ci && proof.head === c.head,
+        '缺少当前候选的草稿检查记录，请转回草稿后重新核对')
       if (!finish) return
       sameCandidate(state, c)
       // Re-read the PR immediately before a mutation, including its checks.
@@ -222,9 +230,12 @@ export async function deliver(args, state = local(), connect = remote, pause = (
         latest.reviewDecision === pr.reviewDecision && latest.mergeStateStatus === pr.mergeStateStatus &&
         latest.mergeable === pr.mergeable, '检查或评审状态已变化，请重试')
       open()
-      if (pr.isDraft) hub.ready(number)
-      else {
-        proof = { ...proof, ...runs, number, commit: c.head }
+      if (pr.isDraft) {
+        proof = { ...proof, number, ci }
+        state.record(proof)
+        hub.ready(number)
+      } else {
+        proof = { ...proof, commit: c.head }
         state.record(proof)
         hub.merge(number)
         pr = hub.lookup()

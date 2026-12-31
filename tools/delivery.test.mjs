@@ -1,30 +1,29 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { covers, deliver } from './delivery.mjs'
-import { checks, matchPR, validateBody, issueNumber, Pending, repo, url } from './delivery-policy.mjs'
+import { checks, matchPR, validateBody, issueNumber, Pending, repo, url, job } from './delivery-policy.mjs'
+import { docsOnly, verification, checkPage } from './verification.mjs'
 
 const body = '关联 Issue：Refs #32\n\n## 改动\n\n编辑关系\n\n## 验证\n\n完整验收通过'
 const candidate = { branch: 'feat/32-topology-relations', issue: 32, head: 'new', base: 'main-tip', title: '编辑关系' }
-const readyAt = '2026-12-28T15:20:15Z'
-const draft = 52323929581, ready = 52324653966
+const draft = 52323929581, other = 52324653966
 const check = id => ({
-  __typename: 'CheckRun', workflowName: 'Studio CI', name: 'Compose + Playwright',
+  __typename: 'CheckRun', workflowName: 'Studio CI', name: job,
   detailsUrl: url + '/actions/runs/' + id + '/job/1', status: 'COMPLETED', conclusion: 'SUCCESS'
 })
 const run = id => ({
   id: Number(id), path: '.github/workflows/studio.yml', event: 'pull_request',
-  created_at: Number(id) === draft ? '2026-12-28T15:16:18Z' : '2026-12-28T15:20:17Z',
   status: 'completed', conclusion: 'success', head_sha: candidate.head,
-  pull_requests: [{ number: 85, head: { sha: candidate.head }, base: { sha: candidate.base } }]
+  pull_requests: [{ number: 85, head: { sha: candidate.head }, base: { ref:'main', sha: candidate.base } }]
 })
 const pr = {
   number: 85, state: 'OPEN', body, baseRefName: 'main', baseRefOid: candidate.base,
   headRefName: candidate.branch, headRefOid: candidate.head, headRepository: { nameWithOwner: repo },
   isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: '',
-  statusCheckRollup: [check(draft), check(ready)]
+  statusCheckRollup: [check(draft)]
 }
 
 test('branch, PR and Issue must identify the same delivery', () => {
@@ -39,27 +38,29 @@ test('branch, PR and Issue must identify the same delivery', () => {
   }
 })
 
-test('two same-name checks in either order are distinct rounds', () => {
-  for (const list of [pr.statusCheckRollup, [...pr.statusCheckRollup].reverse()]) {
-    assert.deepEqual(checks({ ...pr, statusCheckRollup: list }, readyAt, run), { draft, ready })
-  }
-  assert.throws(() => checks(pr, undefined, run), Pending)
-  for (const list of [[], [check(draft)], [check(draft), check(draft)], [check(ready)]]) {
-    assert.throws(() => checks({ ...pr, statusCheckRollup: list }, readyAt, run))
+test('one current candidate check survives promotion; metadata alone never qualifies', () => {
+  const metadata = { ...check(other), name: 'PR metadata' }
+  for (const isDraft of [true,false]) {
+    assert.equal(checks({ ...pr, isDraft }, run), draft)
+    assert.equal(checks({ ...pr, isDraft, statusCheckRollup: [metadata,check(draft)] }, run), draft)
+    for (const list of [[],[metadata]]) {
+      assert.throws(() => checks({ ...pr, isDraft, statusCheckRollup: list }, run), Pending)
+    }
   }
 })
 
 test('reject skipped, pending, failing, unrelated or stale checks and blocked reviews', () => {
   for (const conclusion of ['SKIPPED', 'CANCELLED', 'FAILURE', null]) {
-    assert.throws(() => checks({ ...pr, statusCheckRollup: [check(draft), { ...check(ready), conclusion }] }, readyAt, run))
+    assert.throws(() => checks({ ...pr, statusCheckRollup: [check(draft), { ...check(other), conclusion }] }, run))
   }
   for (const change of [{ event: 'push' }, { head_sha: 'old' }, { path: 'other.yml' }, { pull_requests: [] },
-    { pull_requests: [{ number: 85, base: { sha: 'stale' } }] }, { conclusion: 'cancelled' }]) {
-    assert.throws(() => checks(pr, readyAt, id => ({ ...run(id), ...change })))
+    { pull_requests: [{ number: 85, base: { ref:'main', sha: 'stale' } }] },
+    { pull_requests: [{ number: 85, base: { ref:'other', sha: candidate.base } }] }, { conclusion: 'cancelled' }]) {
+    assert.throws(() => checks(pr, id => ({ ...run(id), ...change })))
   }
   for (const change of [{ mergeStateStatus: 'BLOCKED' }, { mergeable: 'CONFLICTING' },
     { reviewDecision: 'REVIEW_REQUIRED' }, { reviewDecision: 'CHANGES_REQUESTED' }]) {
-    assert.throws(() => checks({ ...pr, ...change }, readyAt, run))
+    assert.throws(() => checks({ ...pr, ...change }, run))
   }
 })
 
@@ -67,11 +68,11 @@ test('reject skipped, pending, failing, unrelated or stale checks and blocked re
 // multiple calls from separate processes, including a post-merge retry.
 function fixture(initial) {
   const writes = []
-  const c = { ...candidate, proof: {} }
+  const c = { ...candidate, proof: { ...candidate } }
   let current = initial, issue = 'OPEN'
   const state = { read: () => c, status: () => c, includes: old => old === 'previous', record: proof => { c.proof = proof } }
   const hub = {
-    main: () => c.base, issue: () => issue, lookup: () => structuredClone(current), run, readyAt: () => readyAt,
+    main: () => c.base, issue: () => issue, lookup: () => structuredClone(current), run,
     draft: () => { writes.push('draft'); current.isDraft = true },
     push: () => { writes.push('push'); current.headRefOid = c.head; current.statusCheckRollup = [check(draft)] },
     publish: () => {
@@ -84,10 +85,7 @@ function fixture(initial) {
     merged: sha => sha === 'merged', close: () => { writes.push('close'); issue = 'CLOSED' }
   }
   let waits = 0
-  const pause = async () => {
-    assert.ok(++waits <= 2)
-    if (waits === 2) current.statusCheckRollup.push(check(ready))
-  }
+  const pause = async () => { assert.ok(++waits <= 2) }
   return { writes, hub, execute: (...args) => deliver(args, state, () => hub, pause) }
 }
 
@@ -112,10 +110,12 @@ test('explicit approval, read-only check, idempotent publish and finish', async 
 test('stop if main advances or approval is revoked immediately before merge', async () => {
   for (const change of [{ baseRefOid: 'advanced' }, { reviewDecision: 'CHANGES_REQUESTED' }]) {
     const { writes, hub, execute } = fixture()
-    let first = true
-    hub.lookup = () => { if (first) { first = false; return pr } return { ...pr, ...change } }
+    hub.publish()
+    const lookup = hub.lookup
+    let reads = 0
+    hub.lookup = () => ++reads === 4 ? { ...pr, ...change } : lookup()
     await assert.rejects(execute('finish', '--approved'))
-    assert.deepEqual(writes, [])
+    assert.deepEqual(writes, ['publish','ready'])
   }
 })
 
@@ -168,13 +168,30 @@ test('rework resumes after redraft and push without recreating the PR or reusing
   assert.deepEqual(writes.slice(3), ['ready', 'merge', 'merge-comment', 'close'])
 })
 
-test('PR metadata cannot replace either verification round', () => {
-  const metadata = { ...check(ready), name: 'PR metadata' }
-  for (const list of [[metadata], [check(draft), metadata], [metadata, check(ready)]]) {
-    assert.throws(() => checks({ ...pr, statusCheckRollup: list }, readyAt, run))
-  }
-  assert.deepEqual(checks({ ...pr, statusCheckRollup: [...pr.statusCheckRollup, metadata] }, readyAt, run),
-    { draft, ready })
+test('a missing draft receipt or a substituted run cannot authorize a merge', async () => {
+  const manual = fixture(pr)
+  await assert.rejects(manual.execute('finish', '--approved'), /草稿检查/)
+  assert.deepEqual(manual.writes, [])
+  const current = { ...pr, isDraft:true }
+  const {hub, writes, execute} = fixture(current)
+  const ready = hub.ready
+  hub.ready = () => { ready(); current.statusCheckRollup = [check(other)] }
+  await assert.rejects(execute('finish', '--approved'), /草稿检查/)
+  assert.deepEqual(writes, ['ready'])
+})
+
+test('resume after promotion rechecks the same run, including failures', async () => {
+  const current = { ...pr, isDraft:true }
+  const {hub, writes, execute} = fixture(current)
+  const ready = hub.ready
+  hub.ready = () => { ready(); throw Error('offline') }
+  await assert.rejects(execute('finish', '--approved'), /offline/)
+  hub.run = id => ({ ...run(id), conclusion:'failure' })
+  await assert.rejects(execute('finish', '--approved'), /未成功/)
+  assert.deepEqual(writes, ['ready'])
+  hub.run = run
+  await execute('finish', '--approved')
+  assert.deepEqual(writes, ['ready','merge','merge-comment','close'])
 })
 
 test('PR headings, blank lines and template comments do not count as delivery evidence', () => {
@@ -182,4 +199,56 @@ test('PR headings, blank lines and template comments do not count as delivery ev
   assert.throws(() => validateBody(body.replace('完整验收通过', '\n## 界面截图\n截图'), 32), /验证/)
   assert.throws(() => validateBody(body.replace('编辑关系', '<!-- 待填 -->'), 32), /占位注释/)
   validateBody(body.replaceAll('\n', '\r\n'), 32)
+})
+
+test('workflow checks the merge candidate, not the change to review status', () => {
+  const ci = readFileSync('.github/workflows/studio.yml', 'utf8')
+  assert.match(ci, /types: \[opened, synchronize, reopened, edited\]/)
+  assert.doesNotMatch(ci, /ready_for_review/)
+  assert.ok(ci.includes("'" + job + "'"))
+  assert.match(ci, /github\.event\.pull_request\.base\.sha \|\| github\.event\.before/)
+  assert.match(ci, /ci-scope "\$BASE" >> "\$GITHUB_OUTPUT"/)
+  assert.match(ci, /steps\.scope\.outputs\.scope == 'docs'\s+run: node --test tools\/delivery.test.mjs/)
+  assert.equal(ci.match(/steps\.scope\.outputs\.scope != 'docs'/g)?.length, 2)
+})
+
+test('only regular added or modified prose qualifies; uncertain or mixed changes run in full', () => {
+  const edit = path => ':100644 100644 abc def M\0' + path + '\0'
+  const doc = edit('docs/specs/project-save.md')
+  assert.ok(docsOnly(doc + ':000000 100644 000 abc A\0README.md\0'))
+  for (const path of ['apps/web/index.html','docs/examples/test.md','docs/a.yaml','AGENTS.md',
+    '.github/workflows/studio.yml','docs/help.md\nx','tools/proof.test.mjs','docs/AGENTS.md','.agents/skills/example/SKILL.md']) {
+    assert.ok(!docsOnly(doc + edit(path)))
+  }
+  for (const raw of ['',doc.slice(0,-1),doc.replace(' M',' D'),doc.replace('100644','120000')]) {
+    assert.ok(!docsOnly(raw))
+  }
+  const missing = () => { throw Error('shallow checkout') }
+  assert.equal(verification(missing, 'a'.repeat(40), 'HEAD'), 'full')
+  assert.equal(verification(missing, '', 'HEAD'), 'full')
+})
+
+test('documentation checks the entire candidate tree, local links and whitespace', () => {
+  const base = '1'.repeat(40)
+  const path = 'docs/overview.md'
+  const page = '# Intro\n[Read](../README.md#use) · [URL](https://example.com) · [Here](#intro)'
+  const git = (...args) => {
+    switch (args[0]) {
+      case 'diff':
+        assert.deepEqual(args.slice(-3), [base,'tree','--'])
+        if (args[1] === '--check') return ''
+        return ':100644 100644 111 222 M\0' + path + '\0'
+      case 'ls-tree': return 'README.md\0' + path + '\0'
+      case 'show': assert.equal(args[1],'tree:' + path); return page
+      default: assert.fail()
+    }
+  }
+  assert.equal(verification(git,base,'tree'), 'docs')
+  assert.throws(() => verification((...args) => {
+    if (args[1] === '--check') throw Error('whitespace')
+    return git(...args)
+  },base,'tree'), /whitespace/)
+  assert.throws(() => checkPage(path, 'no heading', new Set()), /标题/)
+  checkPage(path, '# Intro\n[Files](examples/)', new Set(['docs/examples']))
+  assert.throws(() => checkPage(path, '# Intro\n[bad]: ./missing.md', new Set()), /链接/)
 })

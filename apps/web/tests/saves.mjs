@@ -16,63 +16,15 @@ export async function exerciseSaves({ local, fixture, mark, roots }) {
   const original = disk()
   const expected = [original[0].replace('nginx:alpine','nginx:stable'), original[1].replace('8080','8081'), original[2]]
   const page = await local()
-  const button = name => page.getByRole('button', { name, exact:true })
-  const status = text => page.locator('.lease-bar').getByText(text, { exact:true }).waitFor()
-  const open = async () => {
-    await button('Open read-only · 开发 / shop').click()
-    await button('Open read-only').click()
-    await button('Service api').waitFor()
-    await button('Start editing').click()
-    await button('End editing').waitFor()
-  }
-  const source = path => page.locator('.file-list button').filter({hasText:path}).click()
-  const replace = async (find, value) => {
-    await page.locator('.view-line').filter({hasText:find}).first().click()
-    await page.keyboard.press('End')
-    await page.keyboard.press('Shift+Home')
-    await page.keyboard.insertText(value)
-  }
-  const save = () => page.keyboard.press('Control+s')
-  const requests = []
-  page.on('request', r => { if (r.url().endsWith('/saves')) requests.push(r.postDataJSON()) })
+  const { button, status, open, source, replace, save, requests, blocked } = workbench(page, 'shop', mark, disk, original)
   await open()
   await source('compose.yaml')
   await replace('image:', 'image: nginx:stable')
   await source('compose.dev.yaml')
-
-  // Send the very same frozen draft directly only where the UI refuses to POST.
-  const blocked = async (code, expectedStatus) => {
-    mark('project save: ' + code)
-    const put = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/draft'))
-    await save()
-    const response = await put
-    assert.equal(response.status(), 200)
-    await status('Not written. Check errors or unverified items in affected environments.')
-    assert.equal(requests.length, 0)
-    const req = response.request()
-    const { claim, snapshot } = req.postDataJSON()
-    const { revision } = await response.json()
-    const headers = await req.allHeaders()
-    const baseFiles = snapshot.baseFiles.flatMap((base, i) =>
-      snapshot.files.some(f => f.path === base.path) ? [{...base, fileId:'f' + i}] : [])
-    const result = await page.request.post(req.url().replace(/draft$/, 'saves'), {
-      headers: { 'X-Edit-Lease':headers['x-edit-lease'], 'X-CSRF-TOKEN':headers['x-csrf-token'] },
-      data:{ claim, expectedRevision:revision, requestId:randomUUID(), baseFiles,
-        confirmations:[], risks:[], confirmedRiskIds:[] }
-    })
-    const problem = await result.json()
-    assert.equal(problem.code, code)
-    assert.equal(result.status(), expectedStatus)
-    if (expectedStatus === 422) assert.ok(problem.line > 0 && problem.column > 0)
-    assert.deepEqual(disk(),original)
-  }
   await blocked('RISK_CONFIRMATION_REQUIRED',409)
-  // Delete an existing closing quote: typing an opening quote may auto-pair it.
-  await page.locator('.view-line').filter({hasText:'8080:80'}).click()
-  await page.keyboard.press('End')
-  await page.keyboard.press('Backspace')
+  await removeQuote(page,'8080:80')
   await page.locator('.editor-status').getByText(/YAML syntax error/).waitFor()
-  await blocked('YAML_SYNTAX_ERROR',422)
+  await blocked('YAML_SYNTAX_ERROR',422,['f0'])
   await replace('8080:80','- "127.0.0.1:8081:80"')
   await status('Draft saved, not written to disk')
   assert.deepEqual(disk(),original)
@@ -150,6 +102,135 @@ export async function exerciseSaves({ local, fixture, mark, roots }) {
   await conflicts({page, fixture, roots, mark, lastDraft, attempt, disk, expected, replace, save, status, button})
   await page.close()
   console.log('Project save, full target set, safety gates, late edits and disk readback OK')
+  await exerciseSyntax({local, fixture, mark})
+}
+
+function workbench(page, project, mark, disk, original) {
+  const button = name => page.getByRole('button', { name, exact:true })
+  const status = text => page.locator('.lease-bar').getByText(text, { exact:true }).waitFor()
+  const open = async () => {
+    await button('Open read-only · 开发 / ' + project).click()
+    await button('Open read-only').click()
+    await button('Service api').waitFor()
+    await button('Start editing').click()
+    await button('End editing').waitFor()
+  }
+  const source = path => page.locator('.file-list button').filter({hasText:path}).click()
+  const replace = async (find, value) => {
+    await page.locator('.view-line').filter({hasText:find}).first().click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Shift+Home')
+    await page.keyboard.insertText(value)
+  }
+  const save = () => page.keyboard.press('Control+s')
+  const requests = []
+  page.on('request', r => { if (r.url().endsWith('/saves')) requests.push(r.postDataJSON()) })
+  // Send the very same frozen draft directly only where the UI refuses to POST.
+  const blocked = async (code, expectedStatus, fileIds) => {
+    mark(project + ': ' + code)
+    const put = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/draft'))
+    await save()
+    const response = await put
+    assert.equal(response.status(), 200)
+    await status(expectedStatus === 422 ? 'YAML syntax error. No files written.' :
+      'Not written. Check errors or unverified items in affected environments.')
+    assert.equal(requests.length, 0)
+    const req = response.request()
+    const { claim, snapshot } = req.postDataJSON()
+    const { revision } = await response.json()
+    const headers = await req.allHeaders()
+    const baseFiles = snapshot.baseFiles.flatMap((base, i) =>
+      snapshot.files.some(f => f.path === base.path) ? [{...base, fileId:'f' + i}] : [])
+    const result = await page.request.post(req.url().replace(/draft$/, 'saves'), {
+      headers: { 'X-Edit-Lease':headers['x-edit-lease'], 'X-CSRF-TOKEN':headers['x-csrf-token'] },
+      data:{ claim, expectedRevision:revision, requestId:randomUUID(), baseFiles,
+        confirmations:[], risks:[], confirmedRiskIds:[] }
+    })
+    const problem = await result.json()
+    assert.equal(problem.code, code)
+    assert.equal(result.status(), expectedStatus)
+    if (expectedStatus === 422) {
+      const issues = fileIds.map(fileId => ({fileId, line:4, column:9}))
+      assert.deepEqual(problem, {code, ...issues[0], issues})
+    }
+    assert.deepEqual(disk(),original)
+  }
+  return { button, status, open, source, replace, save, requests, blocked }
+}
+
+async function removeQuote(page, port) {
+  // Delete an existing closing quote: typing an opening quote may auto-pair it.
+  await page.locator('.view-line').filter({hasText:port}).click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Backspace')
+}
+
+async function exerciseSyntax({local, fixture, mark}) {
+  mark('YAML save: hidden production overlay')
+  fixture("mkdir /workspace/dev/syntax && cd /workspace/dev/syntax && " +
+    "printf 'services:\n  api:\n    image: nginx:alpine\n' > compose.yaml && " +
+    "printf 'services:\n  api:\n    ports:\n      - \"127.0.0.1:8080:80\"\n' > compose.dev.yaml && " +
+    "printf 'services:\n  api:\n    ports:\n      - \"127.0.0.1:9090:80\"\n' > compose.prod.yaml")
+  const disk = () => [
+    fixture('cat /workspace/dev/syntax/compose.yaml'),
+    fixture('cat /workspace/dev/syntax/compose.dev.yaml'),
+    fixture('cat /workspace/dev/syntax/compose.prod.yaml')
+  ]
+  const original = disk()
+  const page = await local()
+  const { button, status, open, source, replace, save, requests, blocked } = workbench(page, 'syntax', mark, disk, original)
+  const env = page.getByRole('combobox',{name:'Environment',exact:true})
+  const locate = async () => {
+    await button('compose.prod.yaml:4:9').click()
+    await page.locator('.editor-status [aria-label="Cursor position"]').filter({hasText:'4:9'}).waitFor()
+    assert.equal(await env.inputValue(),'prod')
+    const line = page.locator('.view-line').filter({hasText:'9090:80'})
+    assert.match((await line.innerText()).trimEnd(), /"127\.0\.0\.1:9090:80$/)
+  }
+  await open()
+  await source('compose.yaml')
+  await replace('image:', 'image: nginx:stable')
+  await source('compose.dev.yaml')
+  await replace('8080:80','- "127.0.0.1:8081:80"')
+  await source('compose.prod.yaml')
+  await removeQuote(page,'9090:80')
+  await source('compose.dev.yaml')
+  await status('Draft saved, not written to disk')
+  assert.equal(await env.inputValue(),'dev')
+  await blocked('YAML_SYNTAX_ERROR',422,['f1'])
+  await button('compose.prod.yaml:4:9').waitFor()
+  assert.equal(await page.locator('.file-list i').count(),3)
+  await page.mouse.move(0,0)
+  if (process.env.STUDIO_TEST_SCREENSHOTS)
+    await page.screenshot({path:join(process.env.STUDIO_TEST_SCREENSHOTS,'5-syntax.png')})
+  await locate()
+
+  mark('YAML save: reopen draft, check both overlays')
+  await button('Workspace').click()
+  await open()
+  await status('Draft restored, not written to disk')
+  await source('compose.dev.yaml')
+  await removeQuote(page,'8081:80')
+  await status('Draft saved, not written to disk')
+  await blocked('YAML_SYNTAX_ERROR',422,['f0','f1'])
+  await button('compose.dev.yaml:4:9').waitFor()
+  await locate()
+
+  mark('YAML save: repair and retry all three files')
+  await replace('9090:80','- "127.0.0.1:9091:80"')
+  await env.selectOption('dev')
+  await source('compose.dev.yaml')
+  await replace('8081:80','- "127.0.0.1:8081:80"')
+  const [response] = await Promise.all([page.waitForResponse('**/saves'),save()])
+  const receipt = await response.json()
+  assert.equal(receipt.state,'SAVED',receipt.code)
+  assert.deepEqual(receipt.results.map(f=>f.path).sort(), ['compose.dev.yaml','compose.prod.yaml','compose.yaml'])
+  await status('Disk updated')
+  assert.equal(requests.length,1)
+  assert.equal(await page.locator('.file-list i').count(),0)
+  assert.deepEqual(disk(),[original[0].replace('alpine','stable'),original[1].replace('8080','8081'),original[2].replace('9090','9091')])
+  await page.close()
+  console.log('YAML save gate, cross-environment navigation, draft restore, 422 and three-file retry OK')
 }
 
 async function conflicts({page, fixture, roots, mark, lastDraft, attempt, disk, expected, replace, save, status, button}) {

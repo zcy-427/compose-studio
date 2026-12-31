@@ -11,14 +11,14 @@ import studio.compose.workspace.MountedFiles.Source;
 
 @Service
 class SaveChecks {
-    record Result(String code, int index, int line, int column) {}
+    record Position(int index, int line, int column) {}
+    record Result(String code, List<Position> issues) {}
+    record Issue(String fileId, int line, int column) {}
     static class Syntax extends Rejected {
-        final String fileId;
-        final Result result;
-        Syntax(String fileId, Result result) {
+        final List<Issue> issues;
+        Syntax(List<Issue> issues) {
             super(422, "YAML_SYNTAX_ERROR");
-            this.fileId = fileId;
-            this.result = result;
+            this.issues = issues;
         }
     }
 
@@ -42,8 +42,10 @@ class SaveChecks {
                 }
                 if (!process.waitFor(5, TimeUnit.SECONDS) || process.exitValue() != 0) throw new IOException();
                 var result = mapper.readValue(process.getInputStream(), Result.class);
-                if ("YAML_SYNTAX_ERROR".equals(result.code()))
-                    throw new Syntax(targets.get(files.get(result.index()).path()).fileId(), result);
+                if ("YAML_SYNTAX_ERROR".equals(result.code())) {
+                    throw new Syntax(result.issues().stream().map(p -> new Issue(
+                            targets.get(files.get(p.index()).path()).fileId(), p.line(), p.column())).toList());
+                }
                 if (!"OK".equals(result.code())) throw new Rejected(409, result.code());
             } finally {
                 if (process.isAlive()) process.destroyForcibly();

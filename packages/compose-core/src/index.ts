@@ -1,4 +1,4 @@
-export { analyzeSource, sourceLimits } from './source.ts'
+export { analyzeSource, checkSaveSources, sourceLimits } from './source.ts'
 export type { SourceAnalysis, SourceFile, SourceIssue, SourceRef } from './source.ts'
 export { evaluateEnvironment } from './evaluate.ts'
 export { analyzeTopology } from './topology.ts'

@@ -104,7 +104,13 @@ snapshot.baseFiles 按打开顺序列出 path 和 diskRevision（原件字节的
 
 `POST P/saves` 使用相同的 claim、租约和 CSRF 头。除下例的请求字段外，正文必传 claim；文件键为打开时的 f 加候选序号。baseFiles 必须与草稿修改清单逐项匹配。三类确认数组目前仅支持空数组。实例从原件和冻结草稿还原内容，独立复查 YAML 和受影响的组合。成功返回各目标的 fileId、path、state 和 diskRevision。
 
-目标不全返回 409 MODIFICATION_SET_MISMATCH，基线变化返回 409 BASE_CHANGED，语法错误返回 422 YAML_SYNTAX_ERROR 和首处 fileId、line、column。保护、风险、检查不完整或无法安全恢复时均不写入。未完成批次或重复请求返回 409 SAVE_ALREADY_EXISTS；结果不明时保留恢复依据，先核对磁盘，不自动重试。
+实例在环境求值前逐份检查待写原文。语法错误返回 422 YAML_SYNTAX_ERROR，整批不写入。`issues` 列出各错误文件的首处位置，行列从 1 开始。顶层保留第一项以兼容旧客户端。例如：
+
+```json
+{"code":"YAML_SYNTAX_ERROR","fileId":"f1","line":4,"column":9,"issues":[{"fileId":"f1","line":4,"column":9}]}
+```
+
+目标不全返回 409 MODIFICATION_SET_MISMATCH，基线变化返回 409 BASE_CHANGED。保护、风险、检查不完整或无法安全恢复时均不写入。未完成批次或重复请求返回 409 SAVE_ALREADY_EXISTS；结果不明时保留恢复依据，先核对磁盘，不自动重试。
 
 ### 明确解决磁盘冲突
 

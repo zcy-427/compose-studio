@@ -60,6 +60,19 @@ export function analyzeSource(input: SourceFile, localRevision = 0): SourceAnaly
   return inspect(input, localRevision)
 }
 
+// Inspect the write set, not a merged environment. An unsupported document
+// must not hide a syntax error in another file.
+export function checkSaveSources(files: readonly SourceFile[]) {
+  const issues: SourceIssue[] = []
+  let incomplete = false
+  for (const file of files) {
+    const source = analyzeSource(file)
+    if (source.status === 'syntax-error') issues.push(...source.issues)
+    else if (source.status !== 'parsed') incomplete = true
+  }
+  return { issues, incomplete }
+}
+
 // Evaluation reuses the validated nodes, but the public analysis stays serializable.
 export function parseSource(input: SourceFile, localRevision: number) {
   const refs = new Map<ParsedNode, SourceRef>()

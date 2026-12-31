@@ -17,6 +17,7 @@ export async function request<T>(path: string, method = 'GET', session?: Session
     body: JSON.stringify(data)
   }).catch(() => { throw 'offline' })
   if (response.status === 503) throw 'database'
+  if (response.status === 422 && path.endsWith('/saves')) throw await response.json()
   if (!response.ok && /\/(draft|saves|draft\/comparisons)$/.test(path) && [400,403,409].includes(response.status)) {
     const { code, path: file } = await response.json()
     throw { code, file }

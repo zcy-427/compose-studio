@@ -1,4 +1,4 @@
-import { analyzeSource, sourceLimits, previewRelation, previewService, previewEdit, previewImageOverride, type EnvironmentInput, type SourceFile }
+import { analyzeSource, checkSaveSources, sourceLimits, previewRelation, previewService, previewEdit, previewImageOverride, type EnvironmentInput, type SourceFile }
   from '../../../../packages/compose-core/src/index'
 import type { Candidate } from '../features/workspace/analysis'
 import { readBundle } from '../features/workspace/bundle'
@@ -64,9 +64,12 @@ function preview({ project, environmentId, edit, overlay }: PreviewRequest): Can
   return { file, range: { ...ref, end: ref.start + newText.length }, affected }
 }
 
-self.onmessage = async ({ data }: MessageEvent<{ selected: File[] } | EnvironmentInput | PreviewRequest>) => {
+type Job = { selected: File[] } | { saveSources: SourceFile[] } | EnvironmentInput | PreviewRequest
+
+self.onmessage = async ({ data }: MessageEvent<Job>) => {
   try {
-    self.postMessage('selected' in data ? await read(data.selected) : 'edit' in data ? preview(data) : analyze(data))
+    self.postMessage('saveSources' in data ? checkSaveSources(data.saveSources) :
+      'selected' in data ? await read(data.selected) : 'edit' in data ? preview(data) : analyze(data))
   } catch {
     self.postMessage('selected' in data ? { reason: 'readFailed' } : 'edit' in data ? null : { failed: true })
   }
